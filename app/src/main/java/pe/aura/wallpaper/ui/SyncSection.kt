@@ -47,19 +47,7 @@ fun SyncSection(settings: Settings, syncVersion: Int) {
         }
     }
 
-    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val cr = context.contentResolver
-        // Soltar la carpeta anterior, si había otra.
-        settings.syncTreeUri?.takeIf { it != uri.toString() }?.let { old ->
-            runCatching { cr.releasePersistableUriPermission(Uri.parse(old), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        }
-        runCatching { cr.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            .onFailure { toast(context, "No se pudo guardar el permiso de la carpeta"); return@rememberLauncherForActivityResult }
-        settings.syncTreeUri = uri.toString()
-        settings.resetSyncSignatures()
-        syncNow(force = true)
-    }
+    val pickFolder = rememberFolderPicker(settings) { syncNow(force = true) }
 
     // Se relee en cada cambio de estado (syncVersion).
     val tree = remember(syncVersion) { settings.syncTreeUri }
@@ -72,7 +60,7 @@ fun SyncSection(settings: Settings, syncVersion: Int) {
         if (tree == null) {
             Hint(
                 "Elige la carpeta de tu bóveda donde están las notas «${SyncCore.AGENDA_MARKER}…» y " +
-                    "«${SyncCore.QUOTES_MARKER}…». Aura las leerá sola cada vez que Obsidian Sync las actualice.",
+                    "«${SyncCore.QUOTES_MARKER}…» (y, si quieres, «${SyncCore.FINANCE_MARKER}…»). Aura las leerá sola cada vez que Obsidian Sync las actualice.",
             )
             Button(onClick = { pickFolder.launch(null) }, colors = subtleButton()) { Text("Elegir carpeta", style = body()) }
             return@Section
@@ -99,7 +87,10 @@ fun SyncSection(settings: Settings, syncVersion: Int) {
             TextButton(onClick = { pickFolder.launch(null) }) { Text("Cambiar", style = body(), color = Accent) }
             TextButton(onClick = {
                 runCatching {
-                    context.contentResolver.releasePersistableUriPermission(Uri.parse(tree), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val flags = context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == Uri.parse(tree) }
+                        ?.let { if (it.isWritePermission) Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION else Intent.FLAG_GRANT_READ_URI_PERMISSION }
+                        ?: Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    context.contentResolver.releasePersistableUriPermission(Uri.parse(tree), flags)
                 }
                 settings.clearSync()
             }) { Text("Quitar", style = body(), color = Color.White.copy(alpha = 0.6f)) }
@@ -107,3 +98,29 @@ fun SyncSection(settings: Settings, syncVersion: Int) {
         Hint("Se revisa al abrir Aura, al encender la pantalla (máx. cada 15 min) y antes de generar el bloqueo. Solo se lee si la nota cambió.")
     }
 }
+
+/**
+ * Selector de la carpeta de la bóveda: guarda permiso persistente de lectura + escritura
+ * (escritura para el registro de Finanzas; si el sistema no la concede, queda solo lectura).
+ */
+@Composable
+fun rememberFolderPicker(settings: Settings, onPicked: () -> Unit) =
+    LocalContext.current.let { context ->
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            val cr = context.contentResolver
+            // Soltar la carpeta anterior, si había otra.
+            settings.syncTreeUri?.takeIf { it != uri.toString() }?.let { old ->
+                runCatching {
+                    cr.releasePersistableUriPermission(Uri.parse(old), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }.recoverCatching { cr.releasePersistableUriPermission(Uri.parse(old), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            }
+            runCatching {
+                cr.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }.recoverCatching { cr.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                .onFailure { toast(context, "No se pudo guardar el permiso de la carpeta"); return@rememberLauncherForActivityResult }
+            settings.syncTreeUri = uri.toString()
+            settings.resetSyncSignatures()
+            onPicked()
+        }
+    }

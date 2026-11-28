@@ -7,6 +7,8 @@ import android.provider.DocumentsContract.Document
 import pe.aura.wallpaper.data.ActivityRepository
 import pe.aura.wallpaper.data.QuoteRepository
 import pe.aura.wallpaper.data.Settings
+import pe.aura.wallpaper.finance.FinanceAlarms
+import pe.aura.wallpaper.finance.FinanceRepository
 import pe.aura.wallpaper.sleep.SleepAlarms
 
 /**
@@ -47,9 +49,16 @@ object VaultSync {
             files, ActivityRepository(context), QuoteRepository(context),
             settings.syncAgendaSig, settings.syncQuotesSig, force,
         )
+        val finance = SyncCore.runFinance(files, FinanceRepository(context), settings.syncFinanceSig, force)
         settings.syncAgendaSig = outcome.agendaSig
         settings.syncQuotesSig = outcome.quotesSig
-        settings.saveSyncStatus(now, outcome.activities, outcome.quotes, outcome.errors.joinToString("\n").ifEmpty { null })
+        settings.syncFinanceSig = finance.sig
+        val errors = outcome.errors + listOfNotNull(finance.error)
+        settings.saveSyncStatus(now, outcome.activities, outcome.quotes, errors.joinToString("\n").ifEmpty { null })
+        if (finance.changed) {
+            settings.bumpFinanceVersion()
+            runCatching { FinanceAlarms.reschedule(context) }
+        }
         if (outcome.changed) {
             settings.bumpDataVersion()
             // La agenda puede haber cambiado las horas de Desconectar/Dormir/Despertar.

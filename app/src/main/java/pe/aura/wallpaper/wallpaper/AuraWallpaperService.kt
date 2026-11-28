@@ -93,7 +93,7 @@ class AuraWallpaperService : WallpaperService() {
 
         override fun onSharedPreferenceChanged(prefs: SharedPreferences?, key: String?) {
             // El estado de sincronización (hora, errores) no afecta al dibujo.
-            if (key?.startsWith(Settings.SYNC_PREFIX) == true) return
+            if (key?.startsWith(Settings.SYNC_PREFIX) == true || key?.startsWith(Settings.FINANCE_PREFIX) == true) return
             dirty = true
             requestDraw(force = true)
         }

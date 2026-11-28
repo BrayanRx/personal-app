@@ -40,6 +40,11 @@
             android:name=".sleep.SleepReceiver"
             android:exported="false" />
 
+        <!-- Recordatorio diario de pagos (Finanzas). -->
+        <receiver
+            android:name=".finance.FinanceReceiver"
+            android:exported="false" />
+
         <!-- Reprograma las alarmas tras reiniciar, actualizar la app o cambiar la hora. -->
         <receiver
             android:name=".sleep.BootReceiver"

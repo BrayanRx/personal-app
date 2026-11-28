@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        /** Pestaña a abrir (0 Fondo, 1 Agenda, 2 Sueño); la usan las notificaciones. */
+        /** Pestaña a abrir (0 Fondo, 1 Agenda, 2 Sueño, 3 Finanzas); la usan las notificaciones. */
         const val EXTRA_TAB = "tab"
     }
 
@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
             val changed = VaultSync.sync(this@MainActivity)
             if (changed && Settings(this@MainActivity).lockAutoUpdate) runCatching { LockScreen.apply(this@MainActivity) }
             runCatching { SleepAlarms.reschedule(this@MainActivity) }
+            runCatching { pe.aura.wallpaper.finance.FinanceAlarms.reschedule(this@MainActivity) }
         }
     }
 }
@@ -136,7 +137,8 @@ private fun AuraApp(initialTab: Int) {
     val settings = remember { Settings(context) }
     var version by remember { mutableIntStateOf(0) }
     var syncVersion by remember { mutableIntStateOf(0) }
-    var tab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var financeVersion by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
 
     // Cualquier cambio guardado (desde la app, la sincronización o el fondo) refresca la UI.
     DisposableEffect(settings) {
@@ -144,6 +146,7 @@ private fun AuraApp(initialTab: Int) {
             when {
                 key == Settings.KEY_DATA_VERSION -> version++
                 key?.startsWith(Settings.SYNC_PREFIX) == true -> syncVersion++
+                key?.startsWith(Settings.FINANCE_PREFIX) == true -> financeVersion++
             }
         }
         settings.prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -181,19 +184,22 @@ private fun AuraApp(initialTab: Int) {
             )
         }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf("Fondo", "Agenda", "Sueño").forEachIndexed { i, label ->
+            listOf("Fondo", "Agenda", "Sueño", "Finanzas").forEachIndexed { i, label ->
                 SegmentedButton(
                     selected = tab == i,
                     onClick = { tab = i },
-                    shape = SegmentedButtonDefaults.itemShape(i, 3),
-                ) { Text(label, style = body()) }
+                    shape = SegmentedButtonDefaults.itemShape(i, 4),
+                    // Sin ícono de check: con 4 pestañas no cabe en pantallas angostas.
+                    icon = {},
+                ) { Text(label, style = body().copy(fontSize = 14.sp), maxLines = 1) }
             }
         }
         MissedSleepPrompt(settings, version)
         when (tab) {
             0 -> FondoScreen(settings, version, syncVersion, ::dataChanged)
             1 -> AgendaScreen(version, ::dataChanged)
-            else -> SleepScreen(settings, version)
+            2 -> SleepScreen(settings, version)
+            else -> FinanceScreen(settings, version, financeVersion)
         }
         Spacer(Modifier.height(24.dp))
     }
