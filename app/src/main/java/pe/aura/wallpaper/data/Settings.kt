@@ -52,6 +52,31 @@ class Settings(context: Context) {
         get() = prefs.getString(KEY_SLEEP_ASKED, null)
         set(v) = prefs.edit().putString(KEY_SLEEP_ASKED, v).apply()
 
+    // ---------- Finanzas ----------
+
+    /** Recordatorio de pagos a las 9:00 (apagado por defecto). */
+    var financeReminders: Boolean
+        get() = prefs.getBoolean(KEY_FINANCE_REMINDERS, false)
+        set(v) = prefs.edit().putBoolean(KEY_FINANCE_REMINDERS, v).apply()
+
+    var syncFinanceSig: String?
+        get() = prefs.getString(KEY_SYNC_FINANCE_SIG, null)
+        set(v) = prefs.edit().putString(KEY_SYNC_FINANCE_SIG, v).apply()
+
+    fun financeLedgerStatus(time: Long, error: String?) {
+        prefs.edit().putLong(KEY_FINANCE_LEDGER_TIME, time).apply {
+            if (error == null) remove(KEY_FINANCE_LEDGER_ERROR) else putString(KEY_FINANCE_LEDGER_ERROR, error)
+        }.apply()
+    }
+
+    /** Avisa a la pantalla Finanzas que el plan cambió (sin redibujar el fondo). */
+    fun bumpFinanceVersion() {
+        prefs.edit().putLong(KEY_FINANCE_PLAN_VERSION, prefs.getLong(KEY_FINANCE_PLAN_VERSION, 0) + 1).apply()
+    }
+
+    val financeLedgerTime: Long get() = prefs.getLong(KEY_FINANCE_LEDGER_TIME, 0)
+    val financeLedgerError: String? get() = prefs.getString(KEY_FINANCE_LEDGER_ERROR, null)
+
     // ---------- Sincronización con la bóveda de Obsidian ----------
 
     var syncTreeUri: String?
@@ -87,13 +112,13 @@ class Settings(context: Context) {
 
     /** Fuerza que la próxima sincronización vuelva a leer las notas aunque no hayan cambiado. */
     fun resetSyncSignatures() {
-        prefs.edit().remove(KEY_SYNC_AGENDA_SIG).remove(KEY_SYNC_QUOTES_SIG).apply()
+        prefs.edit().remove(KEY_SYNC_AGENDA_SIG).remove(KEY_SYNC_QUOTES_SIG).remove(KEY_SYNC_FINANCE_SIG).apply()
     }
 
     fun clearSync() {
         prefs.edit().apply {
             listOf(
-                KEY_SYNC_TREE, KEY_SYNC_AGENDA_SIG, KEY_SYNC_QUOTES_SIG, KEY_SYNC_LAST_ATTEMPT,
+                KEY_SYNC_TREE, KEY_SYNC_AGENDA_SIG, KEY_SYNC_QUOTES_SIG, KEY_SYNC_FINANCE_SIG, KEY_SYNC_LAST_ATTEMPT,
                 KEY_SYNC_LAST_TIME, KEY_SYNC_ACTIVITY_COUNT, KEY_SYNC_QUOTE_COUNT, KEY_SYNC_ERROR,
             ).forEach { remove(it) }
         }.apply()
@@ -127,5 +152,13 @@ class Settings(context: Context) {
         const val KEY_SYNC_ACTIVITY_COUNT = "sync_activity_count"
         const val KEY_SYNC_QUOTE_COUNT = "sync_quote_count"
         const val KEY_SYNC_ERROR = "sync_error"
+        const val KEY_SYNC_FINANCE_SIG = "sync_finance_sig"
+
+        /** Claves de Finanzas: no afectan al dibujo del fondo. */
+        const val FINANCE_PREFIX = "finance_"
+        const val KEY_FINANCE_REMINDERS = "finance_reminders"
+        const val KEY_FINANCE_PLAN_VERSION = "finance_plan_version"
+        const val KEY_FINANCE_LEDGER_TIME = "finance_ledger_time"
+        const val KEY_FINANCE_LEDGER_ERROR = "finance_ledger_error"
     }
 }

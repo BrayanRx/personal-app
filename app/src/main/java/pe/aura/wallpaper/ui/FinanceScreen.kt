@@ -1,0 +1,569 @@
+package pe.aura.wallpaper.ui
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TriStateCheckbox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import pe.aura.wallpaper.data.Settings
+import pe.aura.wallpaper.finance.Entry
+import pe.aura.wallpaper.finance.FinanceAlarms
+import pe.aura.wallpaper.finance.FinanceLogic
+import pe.aura.wallpaper.finance.FinanceOps
+import pe.aura.wallpaper.finance.FinancePlan
+import pe.aura.wallpaper.finance.FinanceRepository
+import pe.aura.wallpaper.finance.FinanceState
+import pe.aura.wallpaper.finance.FinanceVault
+import pe.aura.wallpaper.finance.Income
+import pe.aura.wallpaper.finance.Kind
+import pe.aura.wallpaper.finance.LedgerWriter
+import pe.aura.wallpaper.finance.Money
+import pe.aura.wallpaper.finance.PlanUnit
+import pe.aura.wallpaper.sync.SyncCore
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+private val Warn = Color(0xFFFFB4A8)
+private val Dim = Color.White.copy(alpha = 0.5f)
+
+/** Lo que se abre al tocar una fila: el detalle de una bolsa, de un grupo o de un ítem con varias fechas. */
+private sealed interface Detail {
+    data class Units(val title: String, val units: List<PlanUnit>) : Detail
+}
+
+@Composable
+fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repo = remember { FinanceRepository(context) }
+    val today = LocalDate.now()
+
+    var plan by remember { mutableStateOf<FinancePlan?>(null) }
+    var state by remember { mutableStateOf<FinanceState?>(null) }
+    var vaultNewer by remember { mutableStateOf<FinanceState?>(null) }
+    var ledgerVersion by remember { mutableIntStateOf(0) }
+
+    // Releer al sincronizar (version) y comparar con el registro de la bóveda.
+    LaunchedEffect(version, financeVersion) {
+        val (p, s, v) = withContext(Dispatchers.IO) {
+            val p = repo.plan()
+            val s = p?.let { repo.state(it) }
+            val v = if (p != null && s != null) FinanceVault.read(context, p) else null
+            Triple(p, s, v)
+        }
+        plan = p
+        state = s
+        if (v != null && s != null && v.mes == s.mes && v.updatedAt > s.updatedAt + 1_000) vaultNewer = v
+    }
+    // Al salir de la pantalla: escribir el registro pendiente.
+    DisposableEffect(Unit) { onDispose { LedgerWriter.flush(context) } }
+
+    fun update(transform: (FinanceState) -> FinanceState) {
+        val current = state ?: return
+        val next = transform(current)
+        state = next
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { repo.saveState(next) }
+            state = saved
+            LedgerWriter.request(context)
+            ledgerVersion++
+        }
+    }
+
+    val p = plan
+    val s = state
+    if (p == null || s == null) {
+        Section("Finanzas") {
+            Hint(
+                "Crea en tu bóveda una nota cuyo nombre contenga «${SyncCore.FINANCE_MARKER}» con un bloque json " +
+                    "(ver README) y elige su carpeta en Fondo → Sincronización. Aura la leerá sola.",
+            )
+        }
+        return
+    }
+
+    val units = remember(p, s) { FinanceLogic.units(p, s) }
+    val projection = remember(p, s) { FinanceLogic.projection(p, s, today) }
+    val disponible = FinanceLogic.disponible(p, units, s)
+    val resto = FinanceLogic.resto(p, units, s)
+    val monthName = p.mes.format(DateTimeFormatter.ofPattern("MMMM", ES))
+
+    var detail by remember { mutableStateOf<Detail?>(null) }
+    var realFor by remember { mutableStateOf<Entry?>(null) }
+    var receiving by remember { mutableStateOf<Income?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var incomesOpen by remember { mutableStateOf(false) }
+
+    // ---------- Mes nuevo ----------
+    FinanceRepository.missingMonth(p, today)?.let { missing ->
+        val name = missing.format(DateTimeFormatter.ofPattern("MMMM", ES))
+        Section("Sin plan para $name") {
+            Hint("La nota «${SyncCore.FINANCE_MARKER}» sigue en $monthName. Actualízala en la bóveda o copia el plan (respeta «hasta», todo queda pendiente).")
+            Button(onClick = {
+                scope.launch {
+                    val copied = withContext(Dispatchers.IO) { repo.copyTo(missing) }
+                    plan = copied
+                    state = copied?.let { repo.state(it) }
+                    LedgerWriter.request(context)
+                }
+            }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("Copiar $monthName", style = body()) }
+        }
+    }
+
+    // ---------- Resumen ----------
+    Section("Presupuesto $monthName") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Presupuesto", style = body(), color = Color.White, modifier = Modifier.weight(1f))
+            Text(Money.pen(p.presupuesto), style = body().copy(fontSize = 20.sp), color = Color.White)
+        }
+        val next = FinanceLogic.nextIncome(p, s)
+        Text(
+            "Disponible hoy ${Money.pen(disponible)}" + (next?.let { " · próximo ingreso: ${it.nombre} ${FinanceLogic.incomeLabel(p, it)}" } ?: ""),
+            style = body(), color = Color.White,
+        )
+        projection?.let { pr ->
+            Text("Saldo mínimo del mes: ${Money.pen(pr.minBalance)} (${Money.day(pr.minDate)})", style = body(), color = Dim)
+            pr.alert?.let { a ->
+                val until = a.incomeName?.let { "hasta que llegue «$it» (${Money.day(a.incomeDate!!)})" } ?: "hasta fin de mes"
+                Text("⚠ El ${Money.day(a.date)} te faltarían ${Money.pen(a.shortfall)} $until.", style = body(), color = Warn)
+            }
+        }
+    }
+
+    // ---------- Ingresos (plegable) ----------
+    val received = p.ingresos.count { it.id in s.incomes }
+    Section("Ingresos · $received/${p.ingresos.size}") {
+        TextButton(onClick = { incomesOpen = !incomesOpen }) {
+            Text(if (incomesOpen) "Ocultar ▴" else "Ver ingresos ▾", style = body(), color = Accent)
+        }
+        if (incomesOpen) p.ingresos.forEach { inc ->
+            val r = s.incomes[inc.id]
+            CheckRow(
+                checked = r != null,
+                onCheck = { on -> if (on) receiving = inc else update { FinanceOps.unreceive(it, inc.id) } },
+                title = inc.nombre + (inc.cuenta?.let { " ($it)" } ?: ""),
+                subtitle = r?.let { "Recibido el ${Money.day(it.date)}" } ?: FinanceLogic.incomeLabel(p, inc),
+                amount = r?.let { Money.pen(it.amount) }
+                    ?: inc.monto?.let { (if (inc.variable) "~" else "") + Money.pen(it) } ?: "monto ?",
+            )
+        }
+    }
+
+    // ---------- Semanales: la semana actual de cada bolsa ----------
+    val bags = units.filter { it.kind == Kind.SEMANAL }
+    if (bags.isNotEmpty()) {
+        val w = FinanceLogic.currentWeek(bags.first(), today)?.week
+        val title = w?.let { "Semana ${it.index} · ${it.start.dayOfMonth}–${it.end.dayOfMonth} ${it.end.format(DateTimeFormatter.ofPattern("MMM", ES))}" } ?: "Semanales"
+        Section(title) {
+            bags.forEach { bag ->
+                val e = FinanceLogic.currentWeek(bag, today) ?: return@forEach
+                val over = FinanceLogic.weeksOverPlan(bag, s)
+                EntryRow(
+                    entry = e, state = s,
+                    title = bag.nombre + (bag.cuenta?.let { " ($it)" } ?: ""),
+                    subtitle = if (over >= 2) "$over semanas sobre lo planeado: sube el semanal" else null,
+                    onToggle = { on -> update { FinanceOps.toggle(it, e, on, today) } },
+                    onClick = { detail = Detail.Units(bag.nombre, listOf(bag)) },
+                    onLongClick = { realFor = e },
+                )
+            }
+            Hint("Toca una bolsa para ver las semanas del mes. Mantén presionado para registrar otro monto.")
+        }
+    }
+
+    // ---------- Grupos e ítems ----------
+    val groups = p.grupos.map { g -> g to units.filter { it.groupId == g.id } }.filter { it.second.isNotEmpty() }
+    val singles = units.filter { it.kind == Kind.ITEM }
+    if (groups.isNotEmpty() || singles.isNotEmpty()) {
+        Section("Pagos del mes") {
+            groups.forEach { (g, us) ->
+                AggregateRow(
+                    title = g.nombre, units = us, state = s,
+                    onToggleAll = { on -> update { FinanceOps.toggleAll(it, us.flatMap { u -> u.entries }, on, today) } },
+                    onClick = { detail = Detail.Units(g.nombre, us) },
+                )
+            }
+            singles.forEach { u -> UnitRow(p, u, s, today, ::update, { detail = Detail.Units(u.nombre, listOf(u)) }, { realFor = it }) }
+        }
+    }
+
+    // ---------- Otros ----------
+    Section("Otros") {
+        units.filter { it.kind == Kind.OTRO || it.kind == Kind.EXTRA }.forEach { u ->
+            UnitRow(p, u, s, today, ::update, { detail = Detail.Units(u.nombre, listOf(u)) }, { realFor = it })
+        }
+        TextButton(onClick = { adding = true }) { Text("+ Añadir", style = body(), color = Accent) }
+    }
+
+    // ---------- Resto ----------
+    Section("Resto $monthName") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Comprometido ${Money.pen(FinanceLogic.comprometido(units, s))}",
+                style = body(), color = Dim, modifier = Modifier.weight(1f),
+            )
+            Text(
+                Money.pen(resto) + if (resto < 0) "  ⚠" else "",
+                style = body().copy(fontSize = 20.sp), color = if (resto < 0) Warn else Color.White,
+            )
+        }
+    }
+
+    // ---------- Registro y recordatorios ----------
+    LedgerSection(settings, ledgerVersion + financeVersion)
+    RemindersSection(settings)
+
+    // ---------- Diálogos ----------
+    (detail as? Detail.Units)?.let { d ->
+        AlertDialog(
+            onDismissRequest = { detail = null },
+            containerColor = Color(0xFF1D1F26),
+            title = { Text(d.title, style = body().copy(fontSize = 20.sp), color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    d.units.forEach { u ->
+                        u.detalle?.let { Hint(it) }
+                        if (u.usd != null) Hint("${u.nombre}: ${Money.usd(u.usd)} ~ ${Money.pen(u.total)}")
+                        u.despuesDe?.let { id -> p.ingresos.firstOrNull { it.id == id } }?.let { inc ->
+                            Hint("${u.nombre}: después de ${inc.nombre} (${Money.day(FinanceLogic.incomeDate(p, inc))})")
+                        }
+                        u.entries.forEach { e ->
+                            EntryRow(
+                                entry = e, state = s, title = e.label,
+                                subtitle = e.week?.let { w -> "${w.start.dayOfMonth}–${w.end.dayOfMonth} · ${w.days} días" },
+                                onToggle = { on -> update { FinanceOps.toggle(it, e, on, today) } },
+                                onClick = { update { FinanceOps.toggle(it, e, !FinanceLogic.isChecked(e, it), today) } },
+                                onLongClick = { realFor = e },
+                            )
+                        }
+                        val over = FinanceLogic.weeksOverPlan(u, s)
+                        if (u.kind == Kind.SEMANAL && over > 0) {
+                            Text("$over semana(s) sobre lo planeado" + if (over > 2) " · sube el semanal" else "", style = body(), color = Warn)
+                        }
+                        if (u.kind == Kind.EXTRA) TextButton(onClick = { update { FinanceOps.removeExtra(it, u.id) }; detail = null }) {
+                            Text("Quitar este gasto", color = Warn)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { detail = null }) { Text("Cerrar", color = Accent) } },
+        )
+    }
+
+    realFor?.let { e ->
+        AmountDialog(
+            title = "Pagué otro monto",
+            hint = "${e.label} · planificado ${Money.pen(e.planned)}",
+            initial = s.reals[e.key],
+            onDismiss = { realFor = null },
+            onConfirm = { amount -> update { FinanceOps.setReal(it, e, amount, today) }; realFor = null },
+            clearLabel = if (e.key in s.reals) "Quitar monto real" else null,
+            onClear = { update { FinanceOps.clearReal(it, e.key) }; realFor = null },
+        )
+    }
+
+    receiving?.let { inc ->
+        AmountDialog(
+            title = "Recibí: ${inc.nombre}",
+            hint = if (inc.monto == null) "Escribe cuánto llegó." else "Confirma el monto que llegó.",
+            initial = inc.monto,
+            onDismiss = { receiving = null },
+            onConfirm = { amount -> update { FinanceOps.receive(it, inc.id, amount, today) }; receiving = null },
+        )
+    }
+
+    if (adding) AddExtraDialog(
+        rate = p.tipoCambio,
+        onDismiss = { adding = false },
+        onAdd = { name, amount, usd -> update { FinanceOps.addExtra(it, name, amount, usd) }; adding = false },
+    )
+
+    vaultNewer?.let { v ->
+        AlertDialog(
+            onDismissRequest = { vaultNewer = null },
+            containerColor = Color(0xFF1D1F26),
+            title = { Text("El registro de la bóveda es más nuevo", style = body().copy(fontSize = 20.sp), color = Color.White) },
+            text = { Hint("Se editó en otro equipo después de tu último cambio en el celular. Elige cuál conservar (no se fusionan).") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { withContext(Dispatchers.IO) { repo.replaceState(v) }; state = v }
+                    vaultNewer = null
+                }) { Text("Usar el de la bóveda", color = Accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { vaultNewer = null; LedgerWriter.request(context) }) { Text("Mantener el del celular", color = Color.White.copy(alpha = 0.7f)) }
+            },
+        )
+    }
+}
+
+// ---------- Filas ----------
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun EntryRow(
+    entry: Entry, state: FinanceState, title: String, subtitle: String?,
+    onToggle: (Boolean) -> Unit, onClick: () -> Unit, onLongClick: () -> Unit,
+) {
+    val checked = FinanceLogic.isChecked(entry, state)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = onToggle, colors = CheckboxDefaults.colors(checkedColor = Accent))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = body(), color = if (checked) Dim else Color.White)
+            subtitle?.let { Text(it, style = body().copy(fontSize = 12.sp), color = if (it.contains("sobre")) Warn else Dim) }
+        }
+        AmountText(entry.planned, state.reals[entry.key])
+    }
+}
+
+@Composable
+private fun CheckRow(checked: Boolean, onCheck: (Boolean) -> Unit, title: String, subtitle: String?, amount: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, onCheckedChange = onCheck, colors = CheckboxDefaults.colors(checkedColor = Accent))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = body(), color = Color.White)
+            subtitle?.let { Text(it, style = body().copy(fontSize = 12.sp), color = Dim) }
+        }
+        Text(amount, style = body(), color = Color.White)
+    }
+}
+
+/** Planificado tachado + real, si hay monto real. */
+@Composable
+private fun AmountText(planned: Double, real: Double?) {
+    Text(
+        buildAnnotatedString {
+            if (real != null) {
+                withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = Dim)) { append(Money.fmt(planned)) }
+                append("  ")
+                append(Money.pen(real))
+            } else {
+                append(Money.pen(planned))
+            }
+        },
+        style = body(), color = Color.White,
+    )
+}
+
+/** Fila de un grupo (o de un ítem con varias fechas): casilla automática + (k/n) + ›. */
+@Composable
+private fun AggregateRow(title: String, units: List<PlanUnit>, state: FinanceState, onToggleAll: (Boolean) -> Unit, onClick: () -> Unit, subtitle: String? = null) {
+    val entries = units.flatMap { it.entries }
+    val done = entries.count { FinanceLogic.isChecked(it, state) }
+    val total = Money.round1(units.sumOf { it.total } + entries.sumOf { e -> state.reals[e.key]?.let { it - e.planned } ?: 0.0 })
+    val tri = when (done) {
+        0 -> ToggleableState.Off
+        entries.size -> ToggleableState.On
+        else -> ToggleableState.Indeterminate
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TriStateCheckbox(state = tri, onClick = { onToggleAll(done != entries.size) }, colors = CheckboxDefaults.colors(checkedColor = Accent))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = body(), color = if (tri == ToggleableState.On) Dim else Color.White)
+            Text(subtitle ?: "$done/${entries.size}", style = body().copy(fontSize = 12.sp), color = Dim)
+        }
+        Text(Money.pen(total) + "  ›", style = body(), color = Color.White)
+    }
+}
+
+@Composable
+private fun UnitRow(
+    plan: FinancePlan, u: PlanUnit, s: FinanceState, today: LocalDate,
+    update: ((FinanceState) -> FinanceState) -> Unit, onOpen: () -> Unit, onReal: (Entry) -> Unit,
+) {
+    val after = u.despuesDe?.let { id -> plan.ingresos.firstOrNull { it.id == id } }
+        ?.let { "después de ${it.nombre} (${Money.day(FinanceLogic.incomeDate(plan, it))})" }
+    val usd = u.usd?.let { "${Money.usd(it)} ~ ${Money.pen(u.total)}" }
+    val sub = listOfNotNull(u.cuenta, usd, after, if (u.kind == Kind.EXTRA) "añadido en la app" else null).joinToString(" · ").ifEmpty { null }
+    if (u.entries.size > 1) {
+        AggregateRow(
+            title = u.nombre, units = listOf(u), state = s,
+            onToggleAll = { on -> update { FinanceOps.toggleAll(it, u.entries, on, today) } },
+            onClick = onOpen,
+            subtitle = "${u.entries.count { FinanceLogic.isChecked(it, s) }}/${u.entries.size} · ${u.entries.size} × ${Money.fmt(u.entries.first().planned)}",
+        )
+    } else {
+        val e = u.entries.single()
+        EntryRow(
+            entry = e, state = s, title = u.nombre, subtitle = sub,
+            onToggle = { on -> update { FinanceOps.toggle(it, e, on, today) } },
+            onClick = onOpen, onLongClick = { onReal(e) },
+        )
+    }
+}
+
+// ---------- Secciones auxiliares ----------
+
+@Composable
+private fun LedgerSection(settings: Settings, ledgerVersion: Int) {
+    val context = LocalContext.current
+    var refresh by remember { mutableIntStateOf(0) }
+    val canWrite = remember(ledgerVersion, refresh) { FinanceVault.canWrite(context) }
+    val hasFolder = remember(ledgerVersion, refresh) { FinanceVault.hasFolder(context) }
+    val time = remember(ledgerVersion, refresh) { settings.financeLedgerTime }
+    val error = remember(ledgerVersion, refresh) { settings.financeLedgerError }
+    val picker = rememberFolderPicker(settings) { refresh++; LedgerWriter.request(context) }
+
+    Section("Registro en la bóveda") {
+        when {
+            !hasFolder -> Hint("Elige la carpeta de tu bóveda en Fondo → Sincronización para guardar el registro del mes.")
+            !canWrite -> {
+                Text(
+                    "Para escribir «Finanzas — registro» Aura necesita permiso de escritura en la carpeta. " +
+                        "Vuelve a elegirla (la misma) y acepta: Aura solo escribe esa nota, nunca «${SyncCore.FINANCE_MARKER}».",
+                    style = body().copy(fontSize = 13.sp), color = Warn,
+                )
+                Button(onClick = { picker.launch(null) }, colors = subtleButton()) { Text("Volver a elegir la carpeta", style = body()) }
+            }
+            else -> {
+                if (time > 0) Hint("Última escritura: " + java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM, HH:mm", ES)))
+                error?.let { Text(it, style = body().copy(fontSize = 13.sp), color = Warn) }
+                Hint("Se actualiza como máximo una vez por minuto tras tus cambios y al salir de esta pantalla.")
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemindersSection(settings: Settings) {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(settings.financeReminders) }
+    val scope = rememberCoroutineScope()
+    fun enable() {
+        on = true; settings.financeReminders = true
+        scope.launch(Dispatchers.IO) { FinanceAlarms.reschedule(context) }
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { enable() }
+    Section("Recordatorios") {
+        ToggleRow("Avisarme a las 9:00 los pagos del día", on) { v ->
+            if (v) {
+                if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else enable()
+            } else {
+                on = false; settings.financeReminders = false
+                scope.launch(Dispatchers.IO) { FinanceAlarms.reschedule(context) }
+            }
+        }
+        Hint("Ejemplo: «Hoy: Inversión (Hapi) S/ 342» o «Hoy vencen 4 pagos». También el día de cada ingreso.")
+    }
+}
+
+// ---------- Diálogos ----------
+
+@Composable
+private fun AmountDialog(
+    title: String, hint: String, initial: Double?, onDismiss: () -> Unit, onConfirm: (Double) -> Unit,
+    clearLabel: String? = null, onClear: () -> Unit = {},
+) {
+    var text by remember { mutableStateOf(initial?.let { Money.fmt(it).replace(" ", "") } ?: "") }
+    val value = Money.parseInput(text)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1D1F26),
+        title = { Text(title, style = body().copy(fontSize = 20.sp), color = Color.White) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Hint(hint)
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it }, singleLine = true,
+                    label = { Text("Monto en S/") }, textStyle = body().copy(color = Color.White),
+                )
+                if (clearLabel != null) TextButton(onClick = onClear) { Text(clearLabel, color = Warn) }
+            }
+        },
+        confirmButton = { TextButton(enabled = value != null && value >= 0, onClick = { onConfirm(value!!) }) { Text("Guardar", color = Accent) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.White.copy(alpha = 0.7f)) } },
+    )
+}
+
+@Composable
+private fun AddExtraDialog(rate: Double?, onDismiss: () -> Unit, onAdd: (String, Double, Boolean) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var usd by remember { mutableStateOf(false) }
+    val value = Money.parseInput(amount)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1D1F26),
+        title = { Text("Añadir gasto", style = body().copy(fontSize = 20.sp), color = Color.White) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Nombre") }, textStyle = body().copy(color = Color.White))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = amount, onValueChange = { amount = it }, singleLine = true, label = { Text("Monto") },
+                        textStyle = body().copy(color = Color.White), modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    SingleChoiceSegmentedButtonRow {
+                        listOf(false to "S/", true to "US$").forEachIndexed { i, (isUsd, label) ->
+                            SegmentedButton(
+                                selected = usd == isUsd, onClick = { usd = isUsd },
+                                shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {},
+                            ) { Text(label) }
+                        }
+                    }
+                }
+                if (usd && value != null) {
+                    Hint(if (rate != null) "${Money.usd(value)} ~ ${Money.pen(FinanceLogic.toPen(value, true, rate))}" else "La nota no tiene «tipoCambio»: se contará como 0.")
+                }
+                Hint("Se guarda en la app y en el registro, no en la nota del plan.")
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank() && value != null && value > 0, onClick = { onAdd(name, value!!, usd) }) { Text("Añadir", color = Accent) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.White.copy(alpha = 0.7f)) } },
+    )
+}

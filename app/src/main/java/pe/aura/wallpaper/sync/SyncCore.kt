@@ -2,6 +2,7 @@ package pe.aura.wallpaper.sync
 
 import pe.aura.wallpaper.data.ActivityRepository
 import pe.aura.wallpaper.data.QuoteRepository
+import pe.aura.wallpaper.finance.FinanceRepository
 
 /** Una nota encontrada en la carpeta. [signature] cambia cuando cambia el archivo. */
 class NoteFile(val name: String, val signature: String, val read: () -> String)
@@ -28,6 +29,22 @@ data class SyncOutcome(
 object SyncCore {
     const val AGENDA_MARKER = "Rutina diaria"
     const val QUOTES_MARKER = "Frases para la app"
+    const val FINANCE_MARKER = "Finanzas del mes"
+
+    data class FinanceOutcome(val changed: Boolean, val sig: String?, val lines: Int?, val error: String?)
+
+    /**
+     * Nota de finanzas (opcional: si no existe, no es un error). Mismas reglas que la agenda:
+     * solo si cambió, y un JSON inválido no toca el plan guardado.
+     */
+    fun runFinance(files: List<NoteFile>, repo: FinanceRepository, prevSig: String?, force: Boolean): FinanceOutcome {
+        val note = findNote(files, FINANCE_MARKER) ?: return FinanceOutcome(false, prevSig, null, null)
+        if (!force && note.signature == prevSig) return FinanceOutcome(false, prevSig, null, null)
+        return runCatching { repo.replacePlan(note.read()) }.fold(
+            onSuccess = { FinanceOutcome(true, note.signature, it, null) },
+            onFailure = { FinanceOutcome(false, prevSig, null, "Finanzas: ${describe(it)}") },
+        )
+    }
 
     fun findNote(files: List<NoteFile>, marker: String): NoteFile? =
         files.filter { it.name.endsWith(".md", ignoreCase = true) && it.name.contains(marker, ignoreCase = true) }

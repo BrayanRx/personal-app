@@ -13,6 +13,7 @@ Las versiones están firmadas siempre con la misma clave, así que cada nueva se
 - **Fondo animado** (live wallpaper): hora en vivo, fecha, frase del día. Funciona en inicio y bloqueo (según el fabricante).
 - **Modo estático solo para bloqueo**: genera la imagen (fondo + frase) y la fija con `WallpaperManager.FLAG_LOCK`; opcionalmente se regenera cada medianoche (WorkManager).
 - **Fondos** importados desde la galería (copiados dentro de Aura), rotan uno por día; se pueden reordenar, eliminar o fijar para hoy.
+- **Finanzas**: checklist del mes desde una nota de la bóveda, con disponible, resto, proyección de flujo hasta el próximo ingreso y un registro que vuelve a la bóveda.
 - **Sueño**: recordatorios para desconectar, dormir y despertar según tu agenda, registro de cada noche y gráfico semanal contra la meta de 7 h 45. Pausa la música al desconectar.
 - **Importar frases** desde archivo JSON o pegando desde el portapapeles; botón para copiar un prompt listo para Claude.
 - Estilos **Minimal** (centrado) y **Cristal** (tarjetas con desenfoque real).
@@ -99,6 +100,46 @@ A la hora de *Desconectar*, Aura envía la tecla multimedia **Pausa** (`AudioMan
 
 ### Alarmas
 Se usan alarmas inexactas (`setAndAllowWhileIdle`, ±unos minutos), así que no hace falta el permiso de alarmas exactas. Se reprograman al abrir la app, tras cada sincronización de la bóveda, tras cada aviso y al reiniciar el teléfono. Si el ahorro de batería las retrasa, la pestaña Sueño muestra un aviso con acceso directo a los ajustes de la app (Batería → Sin restricciones).
+
+## Finanzas (checklist del mes)
+
+Pestaña **Finanzas**. Lee el plan del mes desde una nota de la carpeta sincronizada cuyo nombre contiene **`Finanzas del mes`** (primer bloque `json`; se relee solo si cambió; un JSON inválido no borra nada y el error aparece en Sincronización). La nota es opcional.
+
+```json
+{ "version": 1, "mes": "2026-12", "moneda": "PEN", "tipoCambio": 3.42,
+  "presupuesto": 2450, "saldoInicial": 1000, "feriados": ["2026-12-08", "2026-12-25"],
+  "ingresos": [
+    { "id": "padres", "nombre": "Padres", "dia": 8, "monto": 1200, "variable": true, "margen": 2, "cuenta": "BCP" },
+    { "id": "claro", "nombre": "Claro", "dia": 25, "monto": null, "habil": "anterior", "cuenta": "Interbank" }
+  ],
+  "semanal": [ { "id": "necesarios", "nombre": "Necesarios", "montoMes": 439, "semanas": "dia1", "cuenta": "Yape", "detalle": "Comida y pasajes" } ],
+  "grupos": [ { "id": "fijos", "nombre": "Fijos", "items": [
+    { "id": "claude", "nombre": "Claude", "monto": 20, "moneda": "USD", "dia": 5 },
+    { "id": "uber", "nombre": "Uber", "monto": 56, "dias": [1, 7, 14, 21] } ] } ],
+  "items": [
+    { "id": "ahorros", "nombre": "Ahorros", "monto": 395, "despuesDe": "claro" },
+    { "id": "inversion", "nombre": "Inversión", "monto": 342, "dia": 1, "pagadoAntes": true, "cuenta": "Hapi" } ],
+  "otros": [ { "id": "curso", "nombre": "Curso", "monto": 120, "hasta": "2027-02" } ] }
+```
+
+Alias en inglés: `month`, `currency`, `exchangeRate`, `budget`, `openingBalance`, `holidays`, `income`, `weekly`, `groups`, `extras`, `name`, `amount`, `day`, `days`, `until`, `after`, `paidBefore`, `account`.
+
+**Reglas de cálculo**
+- **USD → soles**: `monto × tipoCambio`, redondeado a 0,1 ("US$ 20 ~ S/ 68,4").
+- **Semanales**: `"dia1"` = días 1–7, 8–14, 15–21, 22–28 y 29–fin; `"lunes"` = bloques lunes–domingo cortados por el mes. Con `montoMes`, cada semana recibe `montoMes × días / díasDelMes` (el total del mes es exactamente `montoMes`); con `montoPorSemana`, `monto × días / 7`.
+- **`dias`**: el monto se reparte en partes iguales, una casilla por fecha (Uber 56 → 4 × 14).
+- **`hasta`**: el ítem deja de aparecer desde el mes siguiente.
+- **`pagadoAntes`**: empieza marcado y no resta del disponible.
+- **Ingresos**: `"habil": "anterior"` mueve fines de semana y `feriados` al día hábil anterior (25-dic-2026 → 24). Con `margen`, se muestra "~8-dic (±2)"; al marcarlo como recibido se pide el monto real.
+- **Comprometido** = semanales del mes + todos los ítems (usa el monto real si lo hay). **Resto** = presupuesto − comprometido.
+- **Disponible hoy** = saldo inicial + ingresos recibidos − lo marcado como pagado.
+- **Proyección**: día a día hasta fin de mes con lo pendiente (ítems por `dia`/`dias`, semanas por su inicio, `despuesDe` en la fecha de su ingreso; sin fecha = día 1) y los ingresos esperados en el **peor caso** (día + margen). Muestra el saldo mínimo del mes y alerta si el saldo baja de 0 antes de un ingreso.
+
+**En la app**: casillas por semana, grupo (se marca solo cuando todo está pagado; tocarlo marca/desmarca todo) e ítem; mantener presionado → "Pagué otro monto" (el planificado aparece tachado); "N semanas sobre lo planeado" por bolsa; "+ Añadir" en Otros (S/ o US$, se guarda en la app y en el registro, no en la nota); ingresos plegables; "Sin plan para enero" con "Copiar diciembre" (respeta `hasta`, todo pendiente).
+
+**Registro hacia la bóveda**: Aura escribe `Finanzas — registro AAAA-MM.md` en la misma carpeta, con una tabla (concepto, planificado, real, pagado el, cuenta), los ingresos y un bloque `json` con el estado completo. Se reescribe como máximo una vez por minuto tras cambios y al salir de la pantalla; **nunca** modifica «Finanzas del mes». Necesita permiso de **escritura** en la carpeta: si solo tiene lectura, la pantalla pide volver a elegirla. Si al abrir Finanzas el registro de la bóveda es más nuevo que el del celular, pregunta cuál conservar (sin fusión automática).
+
+**Recordatorios** (opcionales, apagados por defecto): a las 9:00, "Hoy: Inversión (Hapi) S/ 342" o "Hoy vencen 4 pagos: S/ 601,9", y el día de cada ingreso.
 
 ## Fondos
 
