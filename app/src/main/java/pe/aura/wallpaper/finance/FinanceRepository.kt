@@ -19,6 +19,9 @@ class FinanceRepository(private val dir: File) {
     fun plan(): FinancePlan? =
         if (planFile.exists()) runCatching { FinancePlan.parse(planFile.readText()) }.getOrNull() else null
 
+    /** El plan con el modo de semanas por defecto aplicado (si la nota no lo trae). */
+    fun plan(defaultWeeks: WeekMode): FinancePlan? = plan()?.withDefaultWeeks(defaultWeeks)
+
     /** Estado del mes del plan (uno nuevo si el guardado es de otro mes). */
     fun state(plan: FinancePlan? = plan()): FinanceState? {
         plan ?: return null
@@ -103,6 +106,19 @@ object FinanceOps {
             reals = state.reals - keys,
         )
     }
+
+    fun addExtraIncome(
+        state: FinanceState, nombre: String, monto: Double, usd: Boolean, date: LocalDate, received: Boolean,
+        now: Long = System.currentTimeMillis(),
+    ): FinanceState = state.copy(
+        extraIncomes = state.extraIncomes + ExtraIncome("ingreso-$now", nombre.trim(), Money.round1(monto), usd, date, received),
+    )
+
+    fun updateExtraIncome(state: FinanceState, income: ExtraIncome): FinanceState =
+        state.copy(extraIncomes = state.extraIncomes.map { if (it.id == income.id) income else it })
+
+    fun removeExtraIncome(state: FinanceState, id: String): FinanceState =
+        state.copy(extraIncomes = state.extraIncomes.filterNot { it.id == id })
 
     fun receive(state: FinanceState, incomeId: String, amount: Double, date: LocalDate): FinanceState =
         state.copy(incomes = state.incomes + (incomeId to Received(date, Money.round1(amount))))

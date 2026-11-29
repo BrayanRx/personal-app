@@ -37,7 +37,7 @@ Para días en que la rutina semanal no aplica (torneos, viajes, feriados):
   "version": 1,
   "customDays": ["2026-11-22"],
   "activities": [
-    { "title": "Torneo de Tetris", "category": "plan", "time": "12:00", "date": "2026-11-22" },
+    { "title": "Torneo", "category": "plan", "time": "12:00", "date": "2026-11-22" },
     { "title": "Gimnasio", "category": "entrenamiento", "time": "18:00", "days": ["lun","mie"], "skip": ["2026-11-25"] }
   ]
 }
@@ -54,7 +54,7 @@ Cada actividad recibe un ID estable (hash de título, hora, días y fecha), así
 
 Aura puede leer **sola** la agenda y las frases desde dos notas de tu bóveda (por ejemplo, sincronizada con Obsidian Sync). Editas la nota en la PC, llega al celular y Aura la aplica, sin copiar ni pegar.
 
-1. En la app: **Fondo → Sincronización con Obsidian → Elegir carpeta** y selecciona la carpeta que contiene las dos notas (por ejemplo `Documents/obsidian/20 Áreas/Desarrollo personal/Aura`). Se elige una sola vez.
+1. En la app: **Fondo → Sincronización con Obsidian → Elegir carpeta** y selecciona la carpeta que contiene las dos notas (por ejemplo `Documents/obsidian/Aura`). Se elige una sola vez.
 2. Aura busca en esa carpeta (sin subcarpetas):
    - la nota de **agenda**: un `.md` cuyo nombre contiene `Rutina diaria`;
    - la nota de **frases**: un `.md` cuyo nombre contiene `Frases para la app`.
@@ -106,40 +106,49 @@ Se usan alarmas inexactas (`setAndAllowWhileIdle`, ±unos minutos), así que no 
 Pestaña **Finanzas**. Lee el plan del mes desde una nota de la carpeta sincronizada cuyo nombre contiene **`Finanzas del mes`** (primer bloque `json`; se relee solo si cambió; un JSON inválido no borra nada y el error aparece en Sincronización). La nota es opcional.
 
 ```json
-{ "version": 1, "mes": "2026-12", "moneda": "PEN", "tipoCambio": 3.42,
-  "presupuesto": 2450, "saldoInicial": 1000, "feriados": ["2026-12-08", "2026-12-25"],
+{ "version": 1, "mes": "2026-12", "moneda": "PEN", "tipoCambio": 3.5,
+  "presupuesto": 3000, "saldoInicial": 850, "feriados": ["2026-12-08", "2026-12-25"],
   "ingresos": [
-    { "id": "padres", "nombre": "Padres", "dia": 8, "monto": 1200, "variable": true, "margen": 2, "cuenta": "BCP" },
-    { "id": "claro", "nombre": "Claro", "dia": 25, "monto": null, "habil": "anterior", "cuenta": "Interbank" }
+    { "id": "familia", "nombre": "Familia", "dia": 5, "monto": 900, "variable": true, "margen": 2, "cuenta": "Banco B" },
+    { "id": "trabajo", "nombre": "Trabajo", "dia": 15, "monto": null, "habil": "anterior", "cuenta": "Banco A" }
   ],
-  "semanal": [ { "id": "necesarios", "nombre": "Necesarios", "montoMes": 439, "semanas": "dia1", "cuenta": "Yape", "detalle": "Comida y pasajes" } ],
+  "semanal": [
+    { "id": "comida", "nombre": "Comida", "montoMes": 600, "semanas": "lunes", "cuenta": "Banco A", "detalle": "Mercado y pasajes" },
+    { "id": "ocio", "nombre": "Ocio", "montoMes": 350, "semanas": "lunes" } ],
   "grupos": [ { "id": "fijos", "nombre": "Fijos", "items": [
-    { "id": "claude", "nombre": "Claude", "monto": 20, "moneda": "USD", "dia": 5 },
-    { "id": "uber", "nombre": "Uber", "monto": 56, "dias": [1, 7, 14, 21] } ] } ],
+    { "id": "streaming", "nombre": "Streaming", "monto": 10, "moneda": "USD", "dia": 3 },
+    { "id": "celular", "nombre": "Celular", "monto": 40, "dia": 10 },
+    { "id": "gimnasio", "nombre": "Gimnasio", "monto": 90, "dias": [1, 15] } ] } ],
   "items": [
-    { "id": "ahorros", "nombre": "Ahorros", "monto": 395, "despuesDe": "claro" },
-    { "id": "inversion", "nombre": "Inversión", "monto": 342, "dia": 1, "pagadoAntes": true, "cuenta": "Hapi" } ],
-  "otros": [ { "id": "curso", "nombre": "Curso", "monto": 120, "hasta": "2027-02" } ] }
+    { "id": "ahorro", "nombre": "Ahorro", "monto": 300, "despuesDe": "trabajo" },
+    { "id": "inversion", "nombre": "Inversión", "monto": 250, "dia": 1, "pagadoAntes": true, "cuenta": "Banco B" } ],
+  "otros": [ { "id": "curso", "nombre": "Curso", "monto": 120, "dia": 20, "hasta": "2027-02" } ] }
 ```
 
 Alias en inglés: `month`, `currency`, `exchangeRate`, `budget`, `openingBalance`, `holidays`, `income`, `weekly`, `groups`, `extras`, `name`, `amount`, `day`, `days`, `until`, `after`, `paidBefore`, `account`.
 
 **Reglas de cálculo**
-- **USD → soles**: `monto × tipoCambio`, redondeado a 0,1 ("US$ 20 ~ S/ 68,4").
+- **USD → soles**: `monto × tipoCambio`, redondeado a 0,1 ("US$ 10 ~ S/ 35").
 - **Semanales**: `"dia1"` = días 1–7, 8–14, 15–21, 22–28 y 29–fin; `"lunes"` = bloques lunes–domingo cortados por el mes. Con `montoMes`, cada semana recibe `montoMes × días / díasDelMes` (el total del mes es exactamente `montoMes`); con `montoPorSemana`, `monto × días / 7`.
-- **`dias`**: el monto se reparte en partes iguales, una casilla por fecha (Uber 56 → 4 × 14).
+- **`dias`**: el monto se reparte en partes iguales, una casilla por fecha (Gimnasio 90 → 2 × 45).
 - **`hasta`**: el ítem deja de aparecer desde el mes siguiente.
 - **`pagadoAntes`**: empieza marcado y no resta del disponible.
-- **Ingresos**: `"habil": "anterior"` mueve fines de semana y `feriados` al día hábil anterior (25-dic-2026 → 24). Con `margen`, se muestra "~8-dic (±2)"; al marcarlo como recibido se pide el monto real.
+- **Ingresos**: `"habil": "anterior"` mueve fines de semana y `feriados` al día hábil anterior (25-dic-2026 → 24). Con `margen`, se muestra "~5-dic (±2)"; al marcarlo como recibido se pide el monto real.
 - **Comprometido** = semanales del mes + todos los ítems (usa el monto real si lo hay). **Resto** = presupuesto − comprometido.
 - **Disponible hoy** = saldo inicial + ingresos recibidos − lo marcado como pagado.
 - **Proyección**: día a día hasta fin de mes con lo pendiente (ítems por `dia`/`dias`, semanas por su inicio, `despuesDe` en la fecha de su ingreso; sin fecha = día 1) y los ingresos esperados en el **peor caso** (día + margen). Muestra el saldo mínimo del mes y alerta si el saldo baja de 0 antes de un ingreso.
 
+> El ejemplo es **ficticio**. No pongas datos reales en este repositorio: tus montos viven solo en tu bóveda y en el celular. Un test (`PrivacyTest`) falla si vuelven a entrar nombres o montos personales conocidos.
+
+**Semanas**: con `"semanas": "lunes"` la pantalla muestra el rango real ("Semana 1 · mar 1 – dom 6 dic", "Semana 5 · lun 28 – jue 31 dic") y, arriba de las bolsas, el **total de la semana** ("Esta semana (lun 7 – dom 13): S/ 214,5") con una casilla que marca todas las bolsas de esa semana a la vez, porque se transfiere un solo monto semanal. Si la nota no trae `semanas`, la pantalla ofrece elegir "Del día 1" o "Lunes a domingo"; si la trae, manda la nota.
+
+**Ingresos extra**: en Ingresos, **+ Añadir ingreso** (nombre, monto en S/ o US$, fecha y "Ya lo recibí"). Recibido: suma al disponible y al presupuesto del mes ("Presupuesto (+ S/ Y extra)"), así que el resto sube lo mismo. Pendiente: solo entra en la proyección, en su fecha. Se editan o borran tocándolos; se guardan en la app y en el registro (tabla "Ingresos extra"), nunca en la nota del plan.
+
 **En la app**: casillas por semana, grupo (se marca solo cuando todo está pagado; tocarlo marca/desmarca todo) e ítem; mantener presionado → "Pagué otro monto" (el planificado aparece tachado); "N semanas sobre lo planeado" por bolsa; "+ Añadir" en Otros (S/ o US$, se guarda en la app y en el registro, no en la nota); ingresos plegables; "Sin plan para enero" con "Copiar diciembre" (respeta `hasta`, todo pendiente).
 
-**Registro hacia la bóveda**: Aura escribe `Finanzas — registro AAAA-MM.md` en la misma carpeta, con una tabla (concepto, planificado, real, pagado el, cuenta), los ingresos y un bloque `json` con el estado completo. Se reescribe como máximo una vez por minuto tras cambios y al salir de la pantalla; **nunca** modifica «Finanzas del mes». Necesita permiso de **escritura** en la carpeta: si solo tiene lectura, la pantalla pide volver a elegirla. Si al abrir Finanzas el registro de la bóveda es más nuevo que el del celular, pregunta cuál conservar (sin fusión automática).
+**Registro hacia la bóveda**: Aura escribe `Finanzas — registro AAAA-MM.md` en la misma carpeta, con "Último cambio: … · escrito: …", una tabla (concepto, planificado, real, pagado el, cuenta), los ingresos y un bloque `json` con el estado completo. Se reescribe como máximo una vez por minuto tras cambios y al salir de la pantalla; **nunca** modifica «Finanzas del mes». Necesita permiso de **escritura** en la carpeta: si solo tiene lectura, la pantalla pide volver a elegirla. Si al abrir Finanzas el registro de la bóveda es más nuevo que el del celular, pregunta cuál conservar (sin fusión automática).
 
-**Recordatorios** (opcionales, apagados por defecto): a las 9:00, "Hoy: Inversión (Hapi) S/ 342" o "Hoy vencen 4 pagos: S/ 601,9", y el día de cada ingreso.
+**Recordatorios** (opcionales, apagados por defecto): a las 9:00, "Hoy: Inversión (Banco B) S/ 250" o "Hoy vencen 3 pagos: S/ 228,8", y el día de cada ingreso.
 
 ## Fondos
 

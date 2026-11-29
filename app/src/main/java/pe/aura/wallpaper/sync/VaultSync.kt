@@ -18,7 +18,7 @@ import pe.aura.wallpaper.sleep.SleepAlarms
 object VaultSync {
 
     /** Desde el fondo animado se sincroniza como máximo cada 15 minutos. */
-    const val WALLPAPER_MIN_INTERVAL_MS = 15 * 60 * 1000L
+    const val WALLPAPER_MIN_INTERVAL_MS = 15 * 60_000L
 
     private val lock = Any()
 

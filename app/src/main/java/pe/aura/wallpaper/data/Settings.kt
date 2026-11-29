@@ -59,6 +59,12 @@ class Settings(context: Context) {
         get() = prefs.getBoolean(KEY_FINANCE_REMINDERS, false)
         set(v) = prefs.edit().putBoolean(KEY_FINANCE_REMINDERS, v).apply()
 
+    /** Semanas por defecto si la nota no trae "semanas" (solo cambia la vista). */
+    var financeWeekMode: pe.aura.wallpaper.finance.WeekMode
+        get() = if (prefs.getString(KEY_FINANCE_WEEK_MODE, "dia1") == "lunes") pe.aura.wallpaper.finance.WeekMode.LUNES
+        else pe.aura.wallpaper.finance.WeekMode.DIA1
+        set(v) = prefs.edit().putString(KEY_FINANCE_WEEK_MODE, if (v == pe.aura.wallpaper.finance.WeekMode.LUNES) "lunes" else "dia1").apply()
+
     var syncFinanceSig: String?
         get() = prefs.getString(KEY_SYNC_FINANCE_SIG, null)
         set(v) = prefs.edit().putString(KEY_SYNC_FINANCE_SIG, v).apply()
@@ -158,6 +164,7 @@ class Settings(context: Context) {
         const val FINANCE_PREFIX = "finance_"
         const val KEY_FINANCE_REMINDERS = "finance_reminders"
         const val KEY_FINANCE_PLAN_VERSION = "finance_plan_version"
+        const val KEY_FINANCE_WEEK_MODE = "finance_week_mode"
         const val KEY_FINANCE_LEDGER_TIME = "finance_ledger_time"
         const val KEY_FINANCE_LEDGER_ERROR = "finance_ledger_error"
     }
