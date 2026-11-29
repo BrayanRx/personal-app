@@ -93,11 +93,11 @@ object LedgerWriter {
 
     private fun writeNow(context: Context) {
         val repo = FinanceRepository(context)
-        val plan = repo.plan() ?: return
+        val settings = Settings(context)
+        val plan = repo.plan(settings.financeWeekMode) ?: return
         val state = repo.state(plan) ?: return
         dirty = false
         lastWrite = System.currentTimeMillis()
-        val settings = Settings(context)
         FinanceVault.write(context, plan, state)
             .onSuccess { settings.financeLedgerStatus(lastWrite, null) }
             .onFailure { settings.financeLedgerStatus(lastWrite, it.message ?: it.javaClass.simpleName) }

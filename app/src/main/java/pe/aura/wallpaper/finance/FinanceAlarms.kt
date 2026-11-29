@@ -86,7 +86,7 @@ object FinanceAlarms {
 class FinanceReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val repo = FinanceRepository(context)
-        val plan = repo.plan()
+        val plan = repo.plan(Settings(context).financeWeekMode)
         val state = plan?.let { repo.state(it) }
         if (plan != null && state != null && Settings(context).financeReminders) {
             FinanceAlarms.notify(context, FinanceAlarms.messages(plan, state, LocalDate.now()))

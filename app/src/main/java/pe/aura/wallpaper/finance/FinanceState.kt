@@ -7,6 +7,16 @@ import java.time.YearMonth
 
 data class Received(val date: LocalDate, val amount: Double)
 
+/** Ingreso añadido en la app ("+ Añadir ingreso"); nunca se escribe en la nota del plan. */
+data class ExtraIncome(
+    val id: String,
+    val nombre: String,
+    val monto: Double,
+    val usd: Boolean = false,
+    val date: LocalDate,
+    val received: Boolean = true,
+)
+
 /**
  * Lo que el usuario hizo en la app durante el mes (nunca se escribe en la nota del plan):
  * casillas marcadas, montos reales, extras añadidos e ingresos recibidos.
@@ -22,6 +32,7 @@ data class FinanceState(
     /** "+ Añadir" en Otros. */
     val extras: List<Item> = emptyList(),
     val incomes: Map<String, Received> = emptyMap(),
+    val extraIncomes: List<ExtraIncome> = emptyList(),
     /** Milisegundos de la última modificación (para comparar con el registro de la bóveda). */
     val updatedAt: Long = 0L,
 ) {
@@ -38,6 +49,10 @@ data class FinanceState(
         put("incomes", JSONObject().apply {
             incomes.toSortedMap().forEach { (k, r) -> put(k, JSONObject().put("date", r.date.toString()).put("amount", r.amount)) }
         })
+        put("extraIncomes", JSONArray(extraIncomes.map { x ->
+            JSONObject().put("id", x.id).put("nombre", x.nombre).put("monto", x.monto)
+                .put("moneda", if (x.usd) "USD" else "PEN").put("date", x.date.toString()).put("received", x.received)
+        }))
     }
 
     companion object {
@@ -48,6 +63,7 @@ data class FinanceState(
             val incomes = o.optJSONObject("incomes")
             val unchecked = o.optJSONArray("unchecked") ?: JSONArray()
             val extras = o.optJSONArray("extras") ?: JSONArray()
+            val extraIncomes = o.optJSONArray("extraIncomes") ?: JSONArray()
             return FinanceState(
                 mes = YearMonth.parse(o.getString("mes")),
                 checks = checks?.keys()?.asSequence()?.associateWith { LocalDate.parse(checks.getString(it)) } ?: emptyMap(),
@@ -61,6 +77,14 @@ data class FinanceState(
                     val r = incomes.getJSONObject(k)
                     Received(LocalDate.parse(r.getString("date")), r.getDouble("amount"))
                 } ?: emptyMap(),
+                extraIncomes = (0 until extraIncomes.length()).map { i ->
+                    val x = extraIncomes.getJSONObject(i)
+                    ExtraIncome(
+                        id = x.getString("id"), nombre = x.getString("nombre"), monto = x.getDouble("monto"),
+                        usd = x.optString("moneda", "PEN").equals("USD", ignoreCase = true),
+                        date = LocalDate.parse(x.getString("date")), received = x.optBoolean("received", true),
+                    )
+                },
                 updatedAt = o.optLong("updatedAt", 0L),
             )
         }

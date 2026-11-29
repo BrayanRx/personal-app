@@ -14,19 +14,23 @@ object FinanceLedger {
 
     fun fileName(plan: FinancePlan) = "Finanzas — registro ${plan.mes}.md"
 
-    fun markdown(plan: FinancePlan, state: FinanceState): String {
+    /** "28-nov 18:47" */
+    fun stamp(millis: Long): String {
+        val t = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
+        return Money.day(t.toLocalDate()) + " " + DateTimeFormatter.ofPattern("HH:mm").format(t)
+    }
+
+    fun markdown(plan: FinancePlan, state: FinanceState, writtenAt: Long = System.currentTimeMillis()): String {
         val units = FinanceLogic.units(plan, state)
-        val updated = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-            .format(Instant.ofEpochMilli(state.updatedAt).atZone(ZoneId.systemDefault()))
         val sb = StringBuilder()
         sb.appendLine("# Finanzas — registro ${plan.mes}")
         sb.appendLine()
-        sb.appendLine("_Escrito por Aura el $updated. No lo edites a mano: la app lo reescribe; el plan vive en «Finanzas del mes»._")
+        sb.appendLine("_Último cambio: ${stamp(state.updatedAt)} · escrito: ${stamp(writtenAt)}. Lo escribe Aura: no lo edites a mano; el plan vive en «Finanzas del mes»._")
         sb.appendLine()
         sb.appendLine("| Presupuesto | Comprometido | Resto | Disponible |")
         sb.appendLine("|---:|---:|---:|---:|")
         sb.appendLine(
-            "| ${Money.fmt(plan.presupuesto)} | ${Money.fmt(FinanceLogic.comprometido(units, state))} | " +
+            "| ${Money.fmt(FinanceLogic.presupuesto(plan, state))} | ${Money.fmt(FinanceLogic.comprometido(units, state))} | " +
                 "${Money.fmt(FinanceLogic.resto(plan, units, state))} | ${Money.fmt(FinanceLogic.disponible(plan, units, state))} |",
         )
         sb.appendLine()
@@ -55,6 +59,17 @@ object FinanceLedger {
             val r = state.incomes[i.id]
             val expected = (if (i.monto == null) "?" else Money.fmt(i.monto)) + " · " + FinanceLogic.incomeLabel(plan, i)
             sb.appendLine("| ${cell(i.nombre)} | $expected | ${r?.date ?: ""} | ${r?.let { Money.fmt(it.amount) } ?: ""} |")
+        }
+        if (state.extraIncomes.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("## Ingresos extra")
+            sb.appendLine()
+            sb.appendLine("| Ingreso | Fecha | Monto | Recibido |")
+            sb.appendLine("|---|---|---:|---|")
+            state.extraIncomes.forEach { x ->
+                val amount = (if (x.usd) "${Money.usd(x.monto)} ~ " else "") + Money.pen(FinanceLogic.extraPen(plan, x))
+                sb.appendLine("| ${cell(x.nombre)} | ${x.date} | $amount | ${if (x.received) "sí" else "pendiente"} |")
+            }
         }
         sb.appendLine()
         sb.appendLine("## Estado (para Aura)")

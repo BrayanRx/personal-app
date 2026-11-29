@@ -53,6 +53,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pe.aura.wallpaper.data.Settings
 import pe.aura.wallpaper.finance.Entry
+import pe.aura.wallpaper.finance.ExtraIncome
+import pe.aura.wallpaper.finance.WeekMode
 import pe.aura.wallpaper.finance.FinanceAlarms
 import pe.aura.wallpaper.finance.FinanceLogic
 import pe.aura.wallpaper.finance.FinanceOps
@@ -92,7 +94,7 @@ fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
     // Releer al sincronizar (version) y comparar con el registro de la bóveda.
     LaunchedEffect(version, financeVersion) {
         val (p, s, v) = withContext(Dispatchers.IO) {
-            val p = repo.plan()
+            val p = repo.plan(settings.financeWeekMode)
             val s = p?.let { repo.state(it) }
             val v = if (p != null && s != null) FinanceVault.read(context, p) else null
             Triple(p, s, v)
@@ -138,6 +140,7 @@ fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
     var realFor by remember { mutableStateOf<Entry?>(null) }
     var receiving by remember { mutableStateOf<Income?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var editingIncome by remember { mutableStateOf<ExtraIncome?>(null) }
     var incomesOpen by remember { mutableStateOf(false) }
 
     // ---------- Mes nuevo ----------
@@ -148,8 +151,8 @@ fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
             Button(onClick = {
                 scope.launch {
                     val copied = withContext(Dispatchers.IO) { repo.copyTo(missing) }
-                    plan = copied
-                    state = copied?.let { repo.state(it) }
+                    plan = copied?.withDefaultWeeks(settings.financeWeekMode)
+                    state = copied?.withDefaultWeeks(settings.financeWeekMode)?.let { repo.state(it) }
                     LedgerWriter.request(context)
                 }
             }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("Copiar $monthName", style = body()) }
@@ -159,8 +162,12 @@ fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
     // ---------- Resumen ----------
     Section("Presupuesto $monthName") {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Presupuesto", style = body(), color = Color.White, modifier = Modifier.weight(1f))
-            Text(Money.pen(p.presupuesto), style = body().copy(fontSize = 20.sp), color = Color.White)
+            val extra = FinanceLogic.extraReceived(p, s)
+            Text(
+                "Presupuesto" + if (extra > 0) " (+ ${Money.pen(extra)} extra)" else "",
+                style = body(), color = Color.White, modifier = Modifier.weight(1f),
+            )
+            Text(Money.pen(FinanceLogic.presupuesto(p, s)), style = body().copy(fontSize = 20.sp), color = Color.White)
         }
         val next = FinanceLogic.nextIncome(p, s)
         Text(
@@ -178,7 +185,7 @@ fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
 
     // ---------- Ingresos (plegable) ----------
     val received = p.ingresos.count { it.id in s.incomes }
-    Section("Ingresos · $received/${p.ingresos.size}") {
+    Section("Ingresos · $received/${p.ingresos.size}" + if (s.extraIncomes.isNotEmpty()) " · ${s.extraIncomes.size} extra" else "") {
         TextButton(onClick = { incomesOpen = !incomesOpen }) {
             Text(if (incomesOpen) "Ocultar ▴" else "Ver ingresos ▾", style = body(), color = Accent)
         }
@@ -193,14 +200,46 @@ fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
                     ?: inc.monto?.let { (if (inc.variable) "~" else "") + Money.pen(it) } ?: "monto ?",
             )
         }
+        if (incomesOpen) {
+            s.extraIncomes.forEach { x ->
+                ExtraIncomeRow(
+                    x = x, pen = FinanceLogic.extraPen(p, x),
+                    onToggle = { on -> update { FinanceOps.updateExtraIncome(it, x.copy(received = on)) } },
+                    onEdit = { editingIncome = x },
+                )
+            }
+            TextButton(onClick = { editingIncome = NEW_INCOME }) { Text("+ Añadir ingreso", style = body(), color = Accent) }
+        }
     }
 
     // ---------- Semanales: la semana actual de cada bolsa ----------
     val bags = units.filter { it.kind == Kind.SEMANAL }
     if (bags.isNotEmpty()) {
         val w = FinanceLogic.currentWeek(bags.first(), today)?.week
-        val title = w?.let { "Semana ${it.index} · ${it.start.dayOfMonth}–${it.end.dayOfMonth} ${it.end.format(DateTimeFormatter.ofPattern("MMM", ES))}" } ?: "Semanales"
+        val title = w?.let { "Semana ${it.index} · ${FinanceLogic.weekLabel(it)}" } ?: "Semanales"
         Section(title) {
+            // Total de la semana: el usuario transfiere un solo monto semanal.
+            val weekEntries = FinanceLogic.currentWeekEntries(units, today)
+            if (weekEntries.size > 1 && w != null) {
+                val done = weekEntries.count { FinanceLogic.isChecked(it, s) }
+                val tri = when (done) {
+                    0 -> ToggleableState.Off
+                    weekEntries.size -> ToggleableState.On
+                    else -> ToggleableState.Indeterminate
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TriStateCheckbox(
+                        state = tri,
+                        onClick = { update { FinanceOps.toggleAll(it, weekEntries, done != weekEntries.size, today) } },
+                        colors = CheckboxDefaults.colors(checkedColor = Accent),
+                    )
+                    Text(
+                        "Esta semana (${Money.dow(w.start)} ${w.start.dayOfMonth} – ${Money.dow(w.end)} ${w.end.dayOfMonth})",
+                        style = body(), color = Color.White, modifier = Modifier.weight(1f),
+                    )
+                    Text(Money.pen(weekEntries.sumOf { FinanceLogic.amount(it, s) }), style = body().copy(fontSize = 18.sp), color = Color.White)
+                }
+            }
             bags.forEach { bag ->
                 val e = FinanceLogic.currentWeek(bag, today) ?: return@forEach
                 val over = FinanceLogic.weeksOverPlan(bag, s)
@@ -214,6 +253,23 @@ fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
                 )
             }
             Hint("Toca una bolsa para ver las semanas del mes. Mantén presionado para registrar otro monto.")
+            if (p.semanal.any { !it.semanasExplicit }) {
+                var mode by remember { mutableStateOf(settings.financeWeekMode) }
+                Text("Semanas (la nota no lo indica):", style = body().copy(fontSize = 13.sp), color = Dim)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(WeekMode.DIA1 to "Del día 1", WeekMode.LUNES to "Lunes a domingo").forEachIndexed { i, (m, label) ->
+                        SegmentedButton(
+                            selected = mode == m,
+                            onClick = {
+                                mode = m
+                                settings.financeWeekMode = m
+                                settings.bumpFinanceVersion()
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {},
+                        ) { Text(label, style = body().copy(fontSize = 13.sp)) }
+                    }
+                }
+            }
         }
     }
 
@@ -315,6 +371,23 @@ fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
             initial = inc.monto,
             onDismiss = { receiving = null },
             onConfirm = { amount -> update { FinanceOps.receive(it, inc.id, amount, today) }; receiving = null },
+        )
+    }
+
+    editingIncome?.let { x ->
+        ExtraIncomeDialog(
+            initial = x.takeIf { it !== NEW_INCOME },
+            rate = p.tipoCambio,
+            today = today,
+            onDismiss = { editingIncome = null },
+            onSave = { nombre, monto, usd, date, rec ->
+                update {
+                    if (x === NEW_INCOME) FinanceOps.addExtraIncome(it, nombre, monto, usd, date, rec)
+                    else FinanceOps.updateExtraIncome(it, x.copy(nombre = nombre.trim(), monto = Money.round1(monto), usd = usd, date = date, received = rec))
+                }
+                editingIncome = null
+            },
+            onDelete = { update { FinanceOps.removeExtraIncome(it, x.id) }; editingIncome = null },
         )
     }
 
@@ -495,7 +568,7 @@ private fun RemindersSection(settings: Settings) {
                 scope.launch(Dispatchers.IO) { FinanceAlarms.reschedule(context) }
             }
         }
-        Hint("Ejemplo: «Hoy: Inversión (Hapi) S/ 342» o «Hoy vencen 4 pagos». También el día de cada ingreso.")
+        Hint("Ejemplo: «Hoy: Inversión (Banco B) S/ 250» o «Hoy vencen 3 pagos». También el día de cada ingreso.")
     }
 }
 
@@ -563,6 +636,82 @@ private fun AddExtraDialog(rate: Double?, onDismiss: () -> Unit, onAdd: (String,
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank() && value != null && value > 0, onClick = { onAdd(name, value!!, usd) }) { Text("Añadir", color = Accent) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.White.copy(alpha = 0.7f)) } },
+    )
+}
+
+/** Marcador para "+ Añadir ingreso" (no se guarda). */
+private val NEW_INCOME = ExtraIncome("", "", 0.0, date = LocalDate.MIN)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ExtraIncomeRow(x: ExtraIncome, pen: Double, onToggle: (Boolean) -> Unit, onEdit: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onEdit, onLongClick = onEdit),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = x.received, onCheckedChange = onToggle, colors = CheckboxDefaults.colors(checkedColor = Accent))
+        Column(Modifier.weight(1f)) {
+            Text(x.nombre, style = body(), color = Color.White)
+            Text(
+                (if (x.received) "Recibido el " else "Esperado el ") + Money.day(x.date) + " · extra",
+                style = body().copy(fontSize = 12.sp), color = Dim,
+            )
+        }
+        Text((if (x.usd) "${Money.usd(x.monto)} ~ " else "") + Money.pen(pen), style = body(), color = Color.White)
+    }
+}
+
+@Composable
+private fun ExtraIncomeDialog(
+    initial: ExtraIncome?, rate: Double?, today: LocalDate, onDismiss: () -> Unit,
+    onSave: (String, Double, Boolean, LocalDate, Boolean) -> Unit, onDelete: () -> Unit,
+) {
+    val context = LocalContext.current
+    var name by remember { mutableStateOf(initial?.nombre ?: "") }
+    var amount by remember { mutableStateOf(initial?.let { Money.fmt(it.monto).replace("\u00A0", "") } ?: "") }
+    var usd by remember { mutableStateOf(initial?.usd ?: false) }
+    var date by remember { mutableStateOf(initial?.date ?: today) }
+    var received by remember { mutableStateOf(initial?.received ?: true) }
+    val value = Money.parseInput(amount)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1D1F26),
+        title = { Text(if (initial == null) "Añadir ingreso" else "Editar ingreso", style = body().copy(fontSize = 20.sp), color = Color.White) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Nombre") }, textStyle = body().copy(color = Color.White))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = amount, onValueChange = { amount = it }, singleLine = true, label = { Text("Monto") },
+                        textStyle = body().copy(color = Color.White), modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    SingleChoiceSegmentedButtonRow {
+                        listOf(false to "S/", true to "US$").forEachIndexed { i, (isUsd, label) ->
+                            SegmentedButton(
+                                selected = usd == isUsd, onClick = { usd = isUsd },
+                                shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {},
+                            ) { Text(label) }
+                        }
+                    }
+                }
+                if (usd && value != null) {
+                    Hint(if (rate != null) "${Money.usd(value)} ~ ${Money.pen(FinanceLogic.toPen(value, true, rate))}" else "La nota no tiene «tipoCambio»: se contará como 0.")
+                }
+                TextButton(onClick = {
+                    android.app.DatePickerDialog(context, { _, y, m, d -> date = LocalDate.of(y, m + 1, d) }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+                }) { Text("Fecha: ${Money.day(date)}", style = body(), color = Accent) }
+                ToggleRow("Ya lo recibí", received) { received = it }
+                Hint("Recibido: suma al disponible y al presupuesto del mes. Pendiente: solo entra en la proyección. No se escribe en la nota del plan.")
+                if (initial != null) TextButton(onClick = onDelete) { Text("Borrar ingreso", color = Warn) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank() && value != null && value > 0, onClick = { onSave(name, value!!, usd, date, received) }) {
+                Text("Guardar", color = Accent)
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.White.copy(alpha = 0.7f)) } },
     )

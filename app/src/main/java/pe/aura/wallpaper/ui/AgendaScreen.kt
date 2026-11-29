@@ -253,7 +253,7 @@ private fun MonthCalendar(
                                 .clip(CircleShape)
                                 .background(if (isSel) Accent else Color.Transparent)
                                 .then(if (date == today && !isSel) Modifier.border(1.dp, Accent, CircleShape) else Modifier)
-                                // Día con agenda propia: aro fino claro y número en color de acento.
+                                // Día con agenda propia: aro fino gris y número en color de acento.
                                 .then(
                                     if (date in customDays && !isSel && date != today) {
                                         Modifier.border(1.dp, Color.White.copy(alpha = 0.55f), CircleShape)

@@ -23,11 +23,11 @@ class CustomDaysTest {
         {"version":1,
          "customDays":["2026-11-22"],
          "activities":[
-          {"title":"Compras de la semana","time":"11:00","days":["dom"]},
-          {"title":"Lote","time":"12:00","days":["dom"]},
+          {"title":"Mercado","time":"11:00","days":["dom"]},
+          {"title":"Fútbol","time":"12:00","days":["dom"]},
           {"title":"Agua","time":"09:00"},
           {"title":"Dormir","time":"23:15","days":["dom","lun"]},
-          {"title":"Torneo de Tetris","category":"plan","time":"12:00","date":"2026-11-22"},
+          {"title":"Torneo","category":"plan","time":"12:00","date":"2026-11-22"},
           {"title":"Gimnasio","time":"18:00","days":["lun","mie"],"skip":["2026-11-25"]}
          ]}
         ```
@@ -37,10 +37,10 @@ class CustomDaysTest {
         val parsed = ActivityRepository.parseAgenda(note)
         assertEquals(setOf(sunday), parsed.customDays)
         val titles = ActivityRepository.forDate(parsed.activities, sunday, parsed.customDays).map { it.title }
-        assertEquals(listOf("Torneo de Tetris"), titles)
+        assertEquals(listOf("Torneo"), titles)
         // El domingo siguiente vuelve la rutina normal.
         val next = ActivityRepository.forDate(parsed.activities, sunday.plusDays(7), parsed.customDays).map { it.title }
-        assertEquals(listOf("Agua", "Compras de la semana", "Lote", "Dormir"), next)
+        assertEquals(listOf("Agua", "Mercado", "Fútbol", "Dormir"), next)
     }
 
     @Test fun skipHidesRecurringOnlyThatDate() {
@@ -56,7 +56,7 @@ class CustomDaysTest {
         val parsed = ActivityRepository.parseAgenda(plain)
         assertTrue(parsed.customDays.isEmpty())
         val titles = ActivityRepository.forDate(parsed.activities, sunday, parsed.customDays).map { it.title }
-        assertEquals(listOf("Agua", "Compras de la semana", "Lote", "Torneo de Tetris", "Dormir"), titles)
+        assertEquals(listOf("Agua", "Mercado", "Fútbol", "Torneo", "Dormir"), titles)
         assertTrue(ActivityRepository.forDate(parsed.activities, LocalDate.of(2026, 11, 25)).any { it.title == "Gimnasio" })
     }
 

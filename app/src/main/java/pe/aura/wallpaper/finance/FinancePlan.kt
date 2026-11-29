@@ -31,6 +31,8 @@ data class WeeklyBag(
     val semanas: WeekMode = WeekMode.DIA1,
     val cuenta: String? = null,
     val detalle: String? = null,
+    /** La nota indicó "semanas"; si no, manda el ajuste de la app. */
+    val semanasExplicit: Boolean = false,
 )
 
 data class Item(
@@ -65,6 +67,10 @@ data class FinancePlan(
     val items: List<Item> = emptyList(),
     val otros: List<Item> = emptyList(),
 ) {
+    /** Aplica el modo de semanas elegido en la app a las bolsas cuya nota no trae "semanas". */
+    fun withDefaultWeeks(mode: WeekMode): FinancePlan =
+        copy(semanal = semanal.map { if (it.semanasExplicit) it else it.copy(semanas = mode) })
+
     /** Copia el plan a otro mes: respeta "hasta" (quita lo vencido). */
     fun copyTo(target: YearMonth): FinancePlan = copy(
         mes = target,
@@ -97,7 +103,7 @@ data class FinancePlan(
                 put("id", b.id); put("nombre", b.nombre)
                 b.montoMes?.let { put("montoMes", it) }
                 b.montoPorSemana?.let { put("montoPorSemana", it) }
-                put("semanas", if (b.semanas == WeekMode.LUNES) "lunes" else "dia1")
+                if (b.semanasExplicit) put("semanas", if (b.semanas == WeekMode.LUNES) "lunes" else "dia1")
                 b.cuenta?.let { put("cuenta", it) }
                 b.detalle?.let { put("detalle", it) }
             }
@@ -161,6 +167,7 @@ data class FinancePlan(
                 montoMes = o.num("montoMes", "monthlyAmount", "amountPerMonth"),
                 montoPorSemana = o.num("montoPorSemana", "weeklyAmount", "amountPerWeek"),
                 semanas = if (o.str("semanas", "weeks")?.lowercase() in setOf("lunes", "monday")) WeekMode.LUNES else WeekMode.DIA1,
+                semanasExplicit = o.str("semanas", "weeks") != null,
                 cuenta = o.str("cuenta", "account"),
                 detalle = o.str("detalle", "detail"),
             )

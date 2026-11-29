@@ -115,7 +115,7 @@ object FinanceLogic {
             val pen = toPen(i.monto, i.isUsd, plan.tipoCambio)
             val entries = when {
                 i.dias.isNotEmpty() -> {
-                    // Partes iguales, una casilla por fecha (Uber 56 → 4 × 14).
+                    // Partes iguales, una casilla por fecha (Gimnasio 90 → 2 × 45).
                     val part = Money.round1(pen / i.dias.size)
                     i.dias.distinct().sorted().map { d ->
                         Entry("$keyPrefix:${i.id}:$d", "${i.nombre} · ${Money.day(dayOf(d))}", part, dayOf(d), i.despuesDe, i.pagadoAntes)
@@ -146,7 +146,19 @@ object FinanceLogic {
     )
 
     fun resto(plan: FinancePlan, units: List<PlanUnit>, state: FinanceState): Double =
-        Money.round1(plan.presupuesto - comprometido(units, state))
+        Money.round1(presupuesto(plan, state) - comprometido(units, state))
+
+    // ---------- Ingresos extra ----------
+
+    fun extraPen(plan: FinancePlan, x: ExtraIncome): Double = toPen(x.monto, x.usd, plan.tipoCambio)
+
+    /** Suma de los ingresos extra ya recibidos. */
+    fun extraReceived(plan: FinancePlan, state: FinanceState): Double =
+        Money.round1(state.extraIncomes.filter { it.received }.sumOf { extraPen(plan, it) })
+
+    /** Presupuesto del mes = presupuesto de la nota + ingresos extra recibidos. */
+    fun presupuesto(plan: FinancePlan, state: FinanceState): Double =
+        Money.round1(plan.presupuesto + extraReceived(plan, state))
 
     // ---------- 8 · Disponible hoy ----------
 
@@ -155,7 +167,7 @@ object FinanceLogic {
             // Lo "pagadoAntes" ya salió antes del saldo inicial: nunca se resta.
             .filter { isChecked(it, state) && !it.pagadoAntes }
             .sumOf { amount(it, state) }
-        return Money.round1(plan.saldoInicial + state.incomes.values.sumOf { it.amount } - paid)
+        return Money.round1(plan.saldoInicial + state.incomes.values.sumOf { it.amount } + extraReceived(plan, state) - paid)
     }
 
     // ---------- 9 · Proyección de flujo ----------
@@ -182,7 +194,12 @@ object FinanceLogic {
 
         val outBefore = pending.filter { it.afterIncome == null || it.afterIncome !in incomeDay }.groupBy(::dayFor)
         val outAfter = pending.filter { it.afterIncome != null && it.afterIncome in incomeDay }.groupBy(::dayFor)
-        val incomes = plan.ingresos.filter { it.id !in state.incomes }.groupBy { incomeDay.getValue(it.id) }
+        // Ingresos esperados: los de la nota no recibidos (peor caso) y los extra aún no recibidos (en su fecha).
+        data class Arrival(val nombre: String, val amount: Double)
+        val incomes = (
+            plan.ingresos.filter { it.id !in state.incomes }.map { incomeDay.getValue(it.id) to Arrival(it.nombre, it.monto ?: 0.0) } +
+                state.extraIncomes.filter { !it.received }.map { (if (it.date.isBefore(start)) start else it.date) to Arrival(it.nombre, extraPen(plan, it)) }
+            ).groupBy({ it.first }, { it.second })
 
         var min = balance
         var minDate = start
@@ -205,7 +222,7 @@ object FinanceLogic {
             balance -= outBefore[d].orEmpty().sumOf { amount(it, state) }
             check(d)
             val arriving = incomes[d].orEmpty()
-            balance += arriving.sumOf { it.monto ?: 0.0 }
+            balance += arriving.sumOf { it.amount }
             if (alertStart != null && alert == null && (arriving.isNotEmpty() || balance >= 0)) {
                 val next = arriving.firstOrNull()
                 alert = FlowAlert(alertStart!!, Money.round1(-lowest), next?.nombre, next?.let { d })
@@ -220,6 +237,14 @@ object FinanceLogic {
 
     // ---------- Ayudas para la pantalla ----------
 
+    /** "mar 1 – dom 6 dic" */
+    fun weekLabel(w: Week): String =
+        "${Money.dow(w.start)} ${w.start.dayOfMonth} – ${Money.dow(w.end)} ${w.end.dayOfMonth} ${Money.month(w.end)}"
+
+    /** Casillas de la semana actual de todas las bolsas (para el total semanal que se transfiere de una vez). */
+    fun currentWeekEntries(units: List<PlanUnit>, today: LocalDate): List<Entry> =
+        units.filter { it.kind == Kind.SEMANAL }.mapNotNull { currentWeek(it, today) }
+
     fun currentWeek(unit: PlanUnit, today: LocalDate): Entry? =
         unit.entries.firstOrNull { it.week?.contains(today) == true } ?: unit.entries.firstOrNull()
 
@@ -231,7 +256,7 @@ object FinanceLogic {
     fun nextIncome(plan: FinancePlan, state: FinanceState): Income? =
         plan.ingresos.filter { it.id !in state.incomes }.minByOrNull { incomeDate(plan, it) }
 
-    /** "~8-dic (±2)" o "24-dic". */
+    /** "~5-dic (±2)" o "24-dic". */
     fun incomeLabel(plan: FinancePlan, i: Income): String {
         val base = Money.day(incomeDate(plan, i))
         return when {
