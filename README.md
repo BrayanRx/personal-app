@@ -144,6 +144,31 @@ Alias en inglés: `month`, `currency`, `exchangeRate`, `budget`, `openingBalance
 
 **Ingresos extra**: en Ingresos, **+ Añadir ingreso** (nombre, monto en S/ o US$, fecha y "Ya lo recibí"). Recibido: suma al disponible y al presupuesto del mes ("Presupuesto (+ S/ Y extra)"), así que el resto sube lo mismo. Pendiente: solo entra en la proyección, en su fecha. Se editan o borran tocándolos; se guardan en la app y en el registro (tabla "Ingresos extra"), nunca en la nota del plan.
 
+**Caprichos de hoy** (bloque opcional): una billetera que cubre los **necesarios** de cada día (comidas, pasajes) y los **caprichos**. Aura reconoce el bloque por su contenido (`necesariosPorDia`), así que la clave puede llamarse como quieras:
+
+```json
+"billetera": {
+  "nombre": "Billetera (necesarios + caprichos)",
+  "semanas": "lunes",
+  "necesariosPorDia": {
+    "lun": [ { "nombre": "Comida", "monto": 10, "hora": "13:00" } ],
+    "mar": [ { "nombre": "Comida", "monto": 10, "hora": "13:00" } ],
+    "mie": [ { "nombre": "Comida", "monto": 10, "hora": "13:00" } ],
+    "jue": [ { "nombre": "Comida", "monto": 10, "hora": "13:00" } ],
+    "vie": [ { "nombre": "Comida", "monto": 10, "hora": "13:00" } ],
+    "sab": [ { "nombre": "Comida", "monto": 5, "hora": "10:00" } ],
+    "dom": []
+  }
+}
+```
+
+Al ingresar el saldo (**Actualizar saldo**, teclado numérico):
+1. **Días que faltan** = de hoy al fin de la semana, incluido hoy (lunes = 7, domingo = 1).
+2. **Necesarios pendientes** = los de hoy cuya hora aún no llega + todos los de los días siguientes.
+3. **Caprichos de hoy** = (saldo − necesarios pendientes) ÷ días que faltan, redondeado a 0,1. Si no alcanza: 0 y "Te faltan S/ X para los necesarios de la semana".
+
+Ejemplo con los datos de arriba: miércoles 09:00 con S/ 100 → pendientes S/ 35, 5 días → **S/ 13** hoy; a las 15:00 → S/ 15. Si el saldo se quedó viejo (pasó la hora de algún necesario desde que lo ingresaste), se descuenta solo y se muestra con "~" y "actualiza tu saldo". No hay casillas ni historial: solo se guarda el último saldo y su hora, nunca en el registro. Las horas se editan en la nota. Opcional: la línea "Caprichos hoy: S/ 13" en el fondo animado (apagada por defecto).
+
 **En la app**: casillas por semana, grupo (se marca solo cuando todo está pagado; tocarlo marca/desmarca todo) e ítem; mantener presionado → "Pagué otro monto" (el planificado aparece tachado); "N semanas sobre lo planeado" por bolsa; "+ Añadir" en Otros (S/ o US$, se guarda en la app y en el registro, no en la nota); ingresos plegables; "Sin plan para enero" con "Copiar diciembre" (respeta `hasta`, todo pendiente).
 
 **Registro hacia la bóveda**: Aura escribe `Finanzas — registro AAAA-MM.md` en la misma carpeta, con "Último cambio: … · escrito: …", una tabla (concepto, planificado, real, pagado el, cuenta), los ingresos y un bloque `json` con el estado completo. Se reescribe como máximo una vez por minuto tras cambios y al salir de la pantalla; **nunca** modifica «Finanzas del mes». Necesita permiso de **escritura** en la carpeta: si solo tiene lectura, la pantalla pide volver a elegirla. Si al abrir Finanzas el registro de la bóveda es más nuevo que el del celular, pregunta cuál conservar (sin fusión automática).

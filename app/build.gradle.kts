@@ -12,8 +12,8 @@ android {
         applicationId = "pe.aura.wallpaper"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.7.0"
+        versionCode = 9
+        versionName = "0.8.0"
     }
 
     // Firma de release: la clave vive en los secrets de GitHub, nunca en el repo.
