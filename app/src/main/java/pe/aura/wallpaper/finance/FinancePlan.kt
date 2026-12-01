@@ -66,6 +66,8 @@ data class FinancePlan(
     val grupos: List<Group> = emptyList(),
     val items: List<Item> = emptyList(),
     val otros: List<Item> = emptyList(),
+    /** Billetera semanal (necesarios + caprichos); opcional. */
+    val wallet: WalletConfig? = null,
 ) {
     /** Aplica el modo de semanas elegido en la app a las bolsas cuya nota no trae "semanas". */
     fun withDefaultWeeks(mode: WeekMode): FinancePlan =
@@ -111,6 +113,7 @@ data class FinancePlan(
         put("grupos", JSONArray(grupos.map { g -> JSONObject().put("id", g.id).put("nombre", g.nombre).put("items", itemsJson(g.items)) }))
         put("items", itemsJson(items))
         put("otros", itemsJson(otros))
+        wallet?.let { put("billetera", it.toJson()) }
     }.toString(2)
 
     companion object {
@@ -139,6 +142,7 @@ data class FinancePlan(
                 },
                 items = o.arr("items").objects().map(::parseItem),
                 otros = o.arr("otros", "extras", "others").objects().map(::parseItem),
+                wallet = WalletConfig.find(o),
             )
             val hasUsd = (plan.items + plan.otros + plan.grupos.flatMap { it.items }).any { it.isUsd }
             require(!hasUsd || plan.tipoCambio != null) { "Hay montos en USD pero falta «tipoCambio»" }

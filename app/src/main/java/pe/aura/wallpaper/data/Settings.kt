@@ -65,6 +65,21 @@ class Settings(context: Context) {
         else pe.aura.wallpaper.finance.WeekMode.DIA1
         set(v) = prefs.edit().putString(KEY_FINANCE_WEEK_MODE, if (v == pe.aura.wallpaper.finance.WeekMode.LUNES) "lunes" else "dia1").apply()
 
+    /** Último saldo de la billetera y su hora (no se guarda historial). */
+    fun walletBalance(): Pair<Double, Long>? {
+        val v = prefs.getString(KEY_WALLET_BALANCE, null)?.toDoubleOrNull() ?: return null
+        return v to prefs.getLong(KEY_WALLET_TIME, 0L)
+    }
+
+    fun setWalletBalance(amount: Double, at: Long = System.currentTimeMillis()) {
+        prefs.edit().putString(KEY_WALLET_BALANCE, amount.toString()).putLong(KEY_WALLET_TIME, at).apply()
+    }
+
+    /** Línea "Caprichos hoy" en el fondo (apagado por defecto). */
+    var walletOnWallpaper: Boolean
+        get() = prefs.getBoolean(KEY_WALLET_WALLPAPER, false)
+        set(v) = prefs.edit().putBoolean(KEY_WALLET_WALLPAPER, v).apply()
+
     var syncFinanceSig: String?
         get() = prefs.getString(KEY_SYNC_FINANCE_SIG, null)
         set(v) = prefs.edit().putString(KEY_SYNC_FINANCE_SIG, v).apply()
@@ -165,6 +180,11 @@ class Settings(context: Context) {
         const val KEY_FINANCE_REMINDERS = "finance_reminders"
         const val KEY_FINANCE_PLAN_VERSION = "finance_plan_version"
         const val KEY_FINANCE_WEEK_MODE = "finance_week_mode"
+        /** Claves de la billetera: el fondo animado se redibuja cuando cambian. */
+        const val WALLET_PREFIX = "finance_wallet"
+        const val KEY_WALLET_BALANCE = "finance_wallet_balance"
+        const val KEY_WALLET_TIME = "finance_wallet_time"
+        const val KEY_WALLET_WALLPAPER = "finance_wallet_wallpaper"
         const val KEY_FINANCE_LEDGER_TIME = "finance_ledger_time"
         const val KEY_FINANCE_LEDGER_ERROR = "finance_ledger_error"
     }

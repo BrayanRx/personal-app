@@ -36,6 +36,8 @@ data class RenderOptions(
     val style: Style = Style.MINIMAL,
     val showAgenda: Boolean = true,
     val showLastNight: Boolean = true,
+    /** Línea discreta "Caprichos hoy: S/ 13" bajo la agenda (se calcula en cada cuadro). */
+    val footerLine: String? = null,
 )
 
 /**
@@ -94,7 +96,7 @@ class WallpaperRenderer(private val context: Context) {
         if (opts.showAgenda && content.activities.isNotEmpty()) {
             val gap = w * if (glass) 0.03f else 0.07f
             val lastNight = content.lastNightMin?.takeIf { opts.showLastNight }
-            drawAgenda(canvas, w, top + w * 0.04f, quoteTop - gap, content.activities, now, glass, lastNight)
+            drawAgenda(canvas, w, top + w * 0.04f, quoteTop - gap, content.activities, now, glass, lastNight, opts.footerLine)
         }
     }
 
@@ -178,13 +180,14 @@ class WallpaperRenderer(private val context: Context) {
      */
     private fun drawAgenda(
         c: Canvas, w: Int, top: Float, bottom: Float,
-        items: List<Activity>, now: LocalDateTime, glass: Boolean, lastNightMin: Int?,
+        items: List<Activity>, now: LocalDateTime, glass: Boolean, lastNightMin: Int?, footer: String?,
     ) {
         val p = w * PAD
         val rowH = w * 0.068f
         val headerH = w * 0.065f
+        val footerH = if (footer != null) w * 0.055f else 0f
         val padV = if (glass) p * 0.8f else 0f
-        val available = bottom - top - headerH - 2 * padV
+        val available = bottom - top - headerH - footerH - 2 * padV
         val fit = min(MAX_ROWS, (available / rowH).toInt())
         if (fit <= 0) return
 
@@ -198,7 +201,7 @@ class WallpaperRenderer(private val context: Context) {
         val hidden = items.size - visible.size
         val nextIndex = items.indexOfFirst { it.time != null && !it.time.isBefore(nowT) }
 
-        val blockH = 2 * padV + headerH + visible.size * rowH
+        val blockH = 2 * padV + headerH + visible.size * rowH + footerH
         val m = w * MARGIN
         val box = if (glass) RectF(m, bottom - blockH, w - m, bottom)
         else RectF(w * 0.14f, bottom - blockH, w * 0.86f, bottom)
@@ -249,6 +252,10 @@ class WallpaperRenderer(private val context: Context) {
             val title = TextUtils.ellipsize(a.title, titlePaint, right - titleX, TextUtils.TruncateAt.END).toString()
             c.drawText(title, titleX, baseline, titlePaint)
             y += rowH
+        }
+        if (footer != null) {
+            val fp = textPaint(regular, w * 0.026f, 0.05f, alpha = 200, shadow = shadow)
+            c.drawText(footer, left, y + footerH * 0.65f, fp)
         }
     }
 

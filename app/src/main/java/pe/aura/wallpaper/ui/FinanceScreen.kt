@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,6 +58,9 @@ import kotlinx.coroutines.withContext
 import pe.aura.wallpaper.data.Settings
 import pe.aura.wallpaper.finance.Entry
 import pe.aura.wallpaper.finance.ExtraIncome
+import pe.aura.wallpaper.finance.WalletConfig
+import pe.aura.wallpaper.finance.WalletLogic
+import pe.aura.wallpaper.finance.WalletStore
 import pe.aura.wallpaper.finance.WeekMode
 import pe.aura.wallpaper.finance.FinanceAlarms
 import pe.aura.wallpaper.finance.FinanceLogic
@@ -158,6 +165,9 @@ fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
             }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("Copiar $monthName", style = body()) }
         }
     }
+
+    // ---------- Caprichos de hoy (billetera semanal) ----------
+    p.wallet?.let { cfg -> WalletCard(settings, cfg, version) }
 
     // ---------- Resumen ----------
     Section("Presupuesto $monthName") {
@@ -591,6 +601,9 @@ private fun AmountDialog(
                 OutlinedTextField(
                     value = text, onValueChange = { text = it }, singleLine = true,
                     label = { Text("Monto en S/") }, textStyle = body().copy(color = Color.White),
+                    // Teclado numérico y "listo" guarda: un toque.
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { value?.takeIf { it >= 0 }?.let(onConfirm) }),
                 )
                 if (clearLabel != null) TextButton(onClick = onClear) { Text(clearLabel, color = Warn) }
             }
@@ -714,5 +727,65 @@ private fun ExtraIncomeDialog(
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.White.copy(alpha = 0.7f)) } },
+    )
+}
+
+/**
+ * "Caprichos de hoy": cuánto se puede gastar hoy sin quedarse corto para los necesarios de la semana.
+ * Se recalcula con la hora cada vez que se abre la pantalla. Solo se guarda el último saldo (sin historial).
+ */
+@Composable
+private fun WalletCard(settings: Settings, cfg: WalletConfig, version: Int) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    var editing by remember { mutableStateOf(false) }
+    var onWallpaper by remember { mutableStateOf(settings.walletOnWallpaper) }
+    val r = remember(tick, version) { WalletStore.result(context) }
+
+    Section("Caprichos de hoy") {
+        if (r == null) {
+            Hint("Ingresa el saldo de «${cfg.nombre}» para saber cuánto puedes gastar hoy en caprichos.")
+        } else {
+            val est = if (r.estimated) "~" else ""
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(cfg.nombre, style = body().copy(fontSize = 13.sp), color = Dim, modifier = Modifier.weight(1f))
+                Text(est + Money.pen(r.caprichosHoy), style = body().copy(fontSize = 26.sp), color = if (r.shortfall != null) Warn else Accent)
+            }
+            val end = WalletLogic.weekEnd(LocalDate.now(), cfg.semanas)
+                .format(DateTimeFormatter.ofPattern("EEEE", ES))
+            Text(
+                "Saldo $est${Money.pen(r.balance)} · necesarios hasta el $end ${Money.pen(r.pending)} · " +
+                    if (r.days == 1) "1 día" else "${r.days} días",
+                style = body(), color = Color.White,
+            )
+            if (r.estimated) {
+                Text("Saldo estimado: ya pasó la hora de algún necesario desde que lo ingresaste. Actualiza tu saldo.", style = body().copy(fontSize = 13.sp), color = Dim)
+            }
+            r.shortfall?.let { Text("⚠ Te faltan ${Money.pen(it)} para los necesarios de la semana.", style = body(), color = Warn) }
+            Text(
+                if (r.todayLeft.isEmpty()) "Hoy: sin necesarios pendientes"
+                else "Hoy: " + r.todayLeft.joinToString(" · ") { "${it.nombre} ${Money.fmt(it.monto)} a las ${it.hora}" },
+                style = body().copy(fontSize = 13.sp), color = Dim,
+            )
+        }
+        Button(onClick = { editing = true }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Text("Actualizar saldo", style = body())
+        }
+        ToggleRow("Mostrar «Caprichos hoy» en el fondo", onWallpaper) {
+            onWallpaper = it
+            settings.walletOnWallpaper = it
+        }
+    }
+
+    if (editing) AmountDialog(
+        title = "Saldo de ${cfg.nombre}",
+        hint = "Escribe el saldo que ves ahora. Solo se guarda el último.",
+        initial = null,
+        onDismiss = { editing = false },
+        onConfirm = { amount ->
+            settings.setWalletBalance(Money.round1(amount))
+            editing = false
+            tick++
+        },
     )
 }
