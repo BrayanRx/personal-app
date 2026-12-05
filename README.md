@@ -177,26 +177,52 @@ Ejemplo con los datos de arriba: miércoles 09:00 con S/ 100 → pendientes S/ 3
 
 ## Mente (retos con Claude)
 
-Pestaña **Mente**. Organiza ejercicios de aprendizaje que haces con Claude: pides un reto con un prompt, Claude crea una nota en Obsidian, la respondes y luego pides la evaluación. Aura lee una nota de la carpeta sincronizada cuyo nombre contiene **`Mente — estado`** (la escribe Claude; Aura solo la lee; mismo mecanismo que las otras notas). Ejemplo **ficticio**:
+Pestaña **Mente**. Todo el ciclo de un reto se hace dentro de Aura: pides el reto a Claude, lo lees, lo respondes, lo envías y ves la evaluación.
+
+**Lectura.** Aura lee una nota de la carpeta sincronizada cuyo nombre contiene **`Mente — estado`** (la escribe Claude; Aura solo la lee). Ejemplo **ficticio**:
 
 ```json
 { "version": 1, "vault": "Mi Bóveda",
   "ejercicios": [ {
-    "id": "practica", "nombre": "Retos de práctica",
-    "promptNuevo": "Dame un reto nuevo…", "promptEvaluar": "Evalúa mi respuesta…", "promptPista": "Dame una pista…",
+    "id": "negocios", "nombre": "Retos de negocio",
+    "promptNuevo": "Dame un reto nuevo…", "promptEvaluar": "Evalúa mi reto de negocios…", "promptPista": "Dame una pista…",
     "dias": ["lun", "jue"], "hora": "19:00",
     "retos": [
-      { "id": "r1", "fecha": "2026-11-26", "tema": "Precio de un café", "nota": "Retos/r1.md",
-        "estado": "evaluado", "puntaje": 17, "ejes": { "claridad": 4, "números": 2, "riesgos": 3 } },
-      { "id": "r2", "fecha": "2026-11-30", "tema": "Abrir una tienda", "nota": "Retos/r2.md", "estado": "pendiente", "puntaje": null, "ejes": null }
-    ] } ] }
+      { "id": "r1", "fecha": "2026-11-26", "tema": "Lavandería por suscripción", "nota": "Retos/r1.md",
+        "estado": "evaluado", "puntaje": 17,
+        "ejes": { "cliente": 4, "numeros": 2, "momento": 3, "ventaja": 4, "riesgo": 4 },
+        "tendencia": "Más personas viven solas en departamentos pequeños…",
+        "pregunta": "¿Quién pagaría cada semana y cuánto?",
+        "respuesta": { "cliente": "…", "numeros": "…", "momento": "…", "ventaja": "…", "riesgo": "…", "prueba": "…" },
+        "evaluacion": { "realista": "Empezar con un solo edificio…", "motivos": { "numeros": "Falta el costo por pedido." }, "proxima": "Calcula el margen." } },
+      { "id": "r2", "fecha": "2026-11-30", "tema": "Comida para mascotas", "nota": "Retos/r2.md", "estado": "pendiente" }
+    ] } ],
+  "mejoresModelos": [
+    { "titulo": "Tutorías por audio", "origen": "claude", "fecha": "2026-11-15", "puntaje": 21,
+      "ejes": { "cliente": 5, "numeros": 4 }, "rubros": ["Educación"], "resumen": "…", "nota": "Ideas/tutorias.md" }
+  ] }
 ```
 
-- **Siguiente paso** según el último reto: sin retos o `evaluado` → "Pide un reto nuevo" (**Copiar prompt**); `pendiente` → "Responde el reto: …" (**Abrir en Obsidian**, **Copiar «pista»**, **Ya respondí**); `respondido` → "Pide la evaluación" (**Copiar prompt**).
+Los campos nuevos (`tendencia`, `pregunta`, `respuesta`, `evaluacion`, `mejoresModelos`) son opcionales: si faltan, la pantalla los oculta.
+
+**Escritura.** Al **Enviar**, Aura escribe en la nota cuyo nombre contiene **`Mente — respuestas desde Aura`** (misma carpeta; si no existe, la crea). Solo reescribe su primer bloque `json` y conserva el resto del texto y las demás respuestas:
+
+```json
+{ "version": 1, "respuestas": { "r2": { "cliente": "…", "numeros": "…", "momento": "…", "ventaja": "…", "riesgo": "…", "prueba": "…", "enviado": "2026-12-01T19:30:00-05:00" } } }
+```
+
+Usa el mismo permiso de escritura que el registro de Finanzas (si la carpeta se eligió solo con lectura, vuelve a elegirla).
+
+**Pantalla:**
+- **Progreso**: barras con el puntaje (/25) de cada reto evaluado; al tocar una barra, sus cinco ejes. Debajo: último, promedio de los últimos 5 y "Para la próxima: <eje más bajo>" (con tildes: `numeros` → "números").
+- **Reto actual** (el más reciente): título, fecha, tendencia (con scroll) y pregunta guía.
+  - `pendiente`: seis campos (Cliente · Cómo cobras + números · Por qué ahora · Tu ventaja · Qué lo mataría · Prueba barata) con **borrador guardado** al escribir. **Enviar** escribe la respuesta, marca el reto como respondido en la app y ofrece **Copiar «Evalúa mi reto de negocios»**. También **Copiar «pista»**.
+  - `respondido`: tu respuesta (solo lectura) y **Copiar prompt de evaluación**.
+  - `evaluado`: tu respuesta, la **rúbrica** (cinco ejes con puntaje y motivo), la **versión realista**, "Para la próxima" y **Pedir reto nuevo**.
+  - **Abrir en Obsidian** siempre (`obsidian://open?vault=…&file=…`; la bóveda se corrige en Ajustes de Mente).
+- **Historial** (desplegable): retos anteriores (fecha · tema · puntaje · estado); al tocar uno, su detalle en solo lectura.
+- **Mejores modelos de negocio**: ordenados por puntaje, con chips de rubro y origen ("Reto", "Tu idea", "Idea de Claude"); filtro por rubro; al tocar uno, resumen, ejes y **Abrir en Obsidian**.
 - **Copiar prompt** copia al portapapeles y abre la app de Claude si está instalada; si no, muestra "Prompt copiado".
-- **Abrir en Obsidian** usa `obsidian://open?vault=…&file=…` (codificado). El nombre de la bóveda sale de la nota y se puede corregir en Ajustes de Mente.
-- **Ya respondí** marca el reto solo en la app; cuando la nota llega con `respondido` o `evaluado`, manda la nota.
-- **Progreso**: último puntaje (/25), promedio de los últimos 5, barras de puntajes y, al tocarlas, el detalle por eje con el **eje más bajo** ("Para la próxima: …").
 - **Recordatorio** los `dias` a la `hora` del ejercicio, con la acción **Copiar prompt**. No avisa en días con agenda propia (`customDays`) ni si ese día ya hay un reto con esa fecha.
 - **Fondo** (opcional, apagado por defecto): una línea con el siguiente paso ("Reto pendiente: …").
 

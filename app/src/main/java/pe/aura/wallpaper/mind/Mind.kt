@@ -23,6 +23,30 @@ data class Challenge(
     val puntaje: Int?,
     /** Eje → 1–5. */
     val ejes: Map<String, Int> = emptyMap(),
+    /** Contexto del reto (texto largo). */
+    val tendencia: String? = null,
+    /** Pregunta guía. */
+    val pregunta: String? = null,
+    /** Respuesta tal como la registró Claude en la nota (null = aún no está en la nota). */
+    val respuesta: Answer? = null,
+    val evaluacion: Evaluation? = null,
+)
+
+/** Evaluación de un reto: versión realista, motivo por eje y consejo para la próxima. */
+data class Evaluation(val realista: String?, val motivos: Map<String, String>, val proxima: String?)
+
+enum class Origin { RETO, REGISTRO, CLAUDE, OTRO }
+
+/** Un modelo de negocio del ranking ("mejoresModelos"). */
+data class BusinessModel(
+    val titulo: String,
+    val origen: Origin,
+    val fecha: LocalDate?,
+    val puntaje: Int?,
+    val ejes: Map<String, Int>,
+    val rubros: List<String>,
+    val resumen: String?,
+    val nota: String?,
 )
 
 data class Exercise(
@@ -37,7 +61,11 @@ data class Exercise(
 )
 
 /** Estado de la nota "Mente — estado" (la escribe Claude; Aura solo la lee). */
-data class MindState(val vault: String?, val ejercicios: List<Exercise>) {
+data class MindState(
+    val vault: String?,
+    val ejercicios: List<Exercise>,
+    val mejoresModelos: List<BusinessModel> = emptyList(),
+) {
 
     companion object {
         /**
@@ -48,7 +76,55 @@ data class MindState(val vault: String?, val ejercicios: List<Exercise>) {
             val o = JSONObject(NoteJson.extract(raw).trim())
             val arr = o.optJSONArray("ejercicios") ?: o.optJSONArray("exercises") ?: JSONArray()
             val exercises = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { parseExercise(it, i) } }
-            return MindState(o.str("vault", "boveda", "bóveda"), exercises)
+            val models = o.optJSONArray("mejoresModelos") ?: o.optJSONArray("bestModels") ?: JSONArray()
+            return MindState(
+                o.str("vault", "boveda", "bóveda"),
+                exercises,
+                (0 until models.length()).mapNotNull { i -> models.optJSONObject(i)?.let(::parseModel) },
+            )
+        }
+
+        private fun parseModel(o: JSONObject) = BusinessModel(
+            titulo = o.str("titulo", "title") ?: "(sin título)",
+            origen = when (o.str("origen", "origin")?.lowercase()) {
+                "reto" -> Origin.RETO
+                "registro" -> Origin.REGISTRO
+                "claude" -> Origin.CLAUDE
+                else -> Origin.OTRO
+            },
+            fecha = o.str("fecha", "date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+            puntaje = o.int("puntaje", "score"),
+            ejes = axes(o.optJSONObject("ejes") ?: o.optJSONObject("axes")),
+            rubros = strings(o.opt("rubros") ?: o.opt("sectors")),
+            resumen = o.str("resumen", "summary"),
+            nota = o.str("nota", "note"),
+        )
+
+        private fun axes(o: JSONObject?): Map<String, Int> =
+            o?.keys()?.asSequence()?.mapNotNull { k -> o.optInt(k, -1).takeIf { it in 1..5 }?.let { k to it } }?.toMap()
+                ?: emptyMap()
+
+        private fun strings(v: Any?): List<String> = when (v) {
+            is JSONArray -> (0 until v.length()).mapNotNull { (v.opt(it) as? String)?.trim()?.takeIf(String::isNotEmpty) }
+            is String -> v.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            else -> emptyList()
+        }.distinct()
+
+        private fun JSONObject.int(vararg keys: String): Int? = keys.firstNotNullOfOrNull { k ->
+            if (has(k) && !isNull(k)) (opt(k) as? Number)?.toInt() ?: optString(k).trim().toIntOrNull() else null
+        }
+
+        private fun parseEvaluation(o: JSONObject?): Evaluation? {
+            o ?: return null
+            val motivos = o.optJSONObject("motivos") ?: o.optJSONObject("reasons")
+            val ev = Evaluation(
+                realista = o.str("realista", "realistic"),
+                motivos = motivos?.keys()?.asSequence()?.mapNotNull { k ->
+                    motivos.str(k)?.let { k to it }
+                }?.toMap() ?: emptyMap(),
+                proxima = o.str("proxima", "próxima", "next"),
+            )
+            return ev.takeIf { it.realista != null || it.motivos.isNotEmpty() || it.proxima != null }
         }
 
         private fun parseExercise(o: JSONObject, index: Int): Exercise {
@@ -77,11 +153,16 @@ data class MindState(val vault: String?, val ejercicios: List<Exercise>) {
                     "evaluado", "evaluated" -> Estado.EVALUADO
                     else -> Estado.PENDIENTE
                 },
-                puntaje = if (o.has("puntaje") && !o.isNull("puntaje")) o.optInt("puntaje") else
-                    if (o.has("score") && !o.isNull("score")) o.optInt("score") else null,
-                ejes = ejes?.keys()?.asSequence()?.mapNotNull { k ->
-                    ejes.optInt(k, -1).takeIf { it in 1..5 }?.let { k to it }
-                }?.toMap() ?: emptyMap(),
+                puntaje = o.int("puntaje", "score"),
+                ejes = axes(ejes),
+                tendencia = o.str("tendencia", "trend"),
+                pregunta = o.str("pregunta", "question"),
+                respuesta = when (val r = o.opt("respuesta") ?: o.opt("answer")) {
+                    is JSONObject -> Answer.fromJson(r).takeIf { !it.isEmpty }
+                    is String -> r.trim().takeIf(String::isNotEmpty)?.let { Answer(texto = it) }
+                    else -> null
+                },
+                evaluacion = parseEvaluation(o.optJSONObject("evaluacion") ?: o.optJSONObject("evaluación") ?: o.optJSONObject("evaluation")),
             )
         }
 
@@ -169,8 +250,7 @@ object MindLogic {
             .maxWithOrNull(compareBy({ it.value.fecha ?: LocalDate.MIN }, { it.index }))?.value
 
     /** Eje más bajo del último reto evaluado (en empate, el primero en orden alfabético). */
-    fun weakestAxis(ex: Exercise): String? =
-        lastEvaluated(ex)?.ejes?.entries?.minWithOrNull(compareBy({ it.value }, { it.key }))?.key
+    fun weakestAxis(ex: Exercise): String? = lastEvaluated(ex)?.let(::weakestOf)
 
     /**
      * ¿Avisar hoy? Solo los días del ejercicio, no en días con agenda propia y no si ese día ya se
@@ -187,6 +267,72 @@ object MindLogic {
             .map { it.atTime(h) }
             .firstOrNull { it.isAfter(now) }
     }
+
+    // ---------- v0.10: el ciclo completo dentro de Aura ----------
+
+    /**
+     * Vista de un reto: la nota manda cuando trae respondido/evaluado; un pendiente que ya se envió
+     * (o se marcó) desde la app se ve como respondido.
+     */
+    fun view(ex: Exercise, c: Challenge, answeredLocally: Set<String>): Estado = when (c.estado) {
+        Estado.PENDIENTE -> if (localKey(ex, c) in answeredLocally) Estado.RESPONDIDO else Estado.PENDIENTE
+        else -> c.estado
+    }
+
+    /** La respuesta a mostrar: la de la nota de estado y, si aún no llegó, la que se envió desde Aura. */
+    fun answerFor(c: Challenge, sentLocally: Map<String, Answer>): Answer? = c.respuesta ?: sentLocally[c.id]
+
+    /** Retos evaluados con puntaje, del más antiguo al más reciente (lo que dibuja el gráfico). */
+    fun evaluated(ex: Exercise): List<Challenge> =
+        ex.retos.withIndex().filter { it.value.estado == Estado.EVALUADO && it.value.puntaje != null }
+            .sortedWith(compareBy({ it.value.fecha ?: LocalDate.MIN }, { it.index }))
+            .map { it.value }
+
+    /** Retos anteriores al actual, del más reciente al más antiguo. */
+    fun history(ex: Exercise): List<Challenge> {
+        val current = last(ex) ?: return emptyList()
+        return ex.retos.withIndex().filter { it.value !== current }
+            .sortedWith(compareByDescending<IndexedValue<Challenge>> { it.value.fecha ?: LocalDate.MIN }.thenByDescending { it.index })
+            .map { it.value }
+    }
+
+    /** Eje más bajo de un reto (en empate, el primero en orden alfabético). */
+    fun weakestOf(c: Challenge): String? = c.ejes.entries.minWithOrNull(compareBy({ it.value }, { it.key }))?.key
+
+    /** "Para la próxima" de un reto evaluado: el consejo de la evaluación o, si no trae, su eje más bajo (con tildes). */
+    fun tipFor(c: Challenge): String? = c.evaluacion?.proxima ?: weakestOf(c)?.let(::axisLabel)
+
+    /** Ejes de un reto para la rúbrica: los puntuados y los que solo traen motivo, en orden alfabético. */
+    fun rubric(c: Challenge): List<Triple<String, Int?, String?>> {
+        val motivos = c.evaluacion?.motivos.orEmpty()
+        return (c.ejes.keys + motivos.keys).toSortedSet().map { Triple(it, c.ejes[it], motivos[it]) }
+    }
+
+    private val ACCENTS = mapOf(
+        "numeros" to "números", "economia" to "economía", "logica" to "lógica", "ejecucion" to "ejecución",
+        "validacion" to "validación", "traccion" to "tracción", "diferenciacion" to "diferenciación",
+        "metricas" to "métricas", "metrica" to "métrica", "unico" to "único", "articulacion" to "articulación",
+    )
+
+    /** Nombre de eje para mostrar: repone tildes comunes ("numeros" → "números"). */
+    fun axisLabel(axis: String): String =
+        axis.split(' ').joinToString(" ") { w -> ACCENTS[w.lowercase()]?.let { if (w[0].isUpperCase()) it.replaceFirstChar(Char::uppercase) else it } ?: w }
+
+    fun originLabel(o: Origin): String = when (o) {
+        Origin.RETO -> "Reto"
+        Origin.REGISTRO -> "Tu idea"
+        Origin.CLAUDE -> "Idea de Claude"
+        Origin.OTRO -> "Otro"
+    }
+
+    /** Rubros del ranking, en orden de aparición y sin repetir (sin distinguir mayúsculas). */
+    fun rubros(models: List<BusinessModel>): List<String> =
+        models.flatMap { it.rubros }.distinctBy { it.lowercase() }
+
+    /** Ranking: filtra por rubro (null = todos) y ordena por puntaje descendente; sin puntaje al final. */
+    fun rank(models: List<BusinessModel>, rubro: String?): List<BusinessModel> =
+        models.filter { rubro == null || it.rubros.any { r -> r.equals(rubro, ignoreCase = true) } }
+            .sortedByDescending { it.puntaje ?: -1 }
 
     /** Texto del recordatorio según el siguiente paso. */
     fun reminderText(ex: Exercise, answeredLocally: Set<String> = emptySet()): String {
