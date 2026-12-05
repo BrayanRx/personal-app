@@ -4,62 +4,69 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** Respuesta a un reto de negocio: seis campos (más [texto] si la nota trae la respuesta como texto suelto). */
-data class Answer(
-    val cliente: String = "",
-    val numeros: String = "",
-    val momento: String = "",
-    val ventaja: String = "",
-    val riesgo: String = "",
-    val prueba: String = "",
-    /** ISO-8601 con zona; solo en respuestas enviadas. */
-    val enviado: String? = null,
-    val texto: String? = null,
-) {
-    val fields: List<String> get() = listOf(cliente, numeros, momento, ventaja, riesgo, prueba)
-    val isEmpty: Boolean get() = fields.all { it.isBlank() } && texto.isNullOrBlank()
-    val isComplete: Boolean get() = fields.all { it.isNotBlank() }
+/** Respuesta a un reto: texto por id de campo (más la fecha de envío). */
+data class Answer(val values: Map<String, String> = emptyMap(), val enviado: String? = null) {
 
-    fun with(index: Int, value: String): Answer = when (index) {
-        0 -> copy(cliente = value)
-        1 -> copy(numeros = value)
-        2 -> copy(momento = value)
-        3 -> copy(ventaja = value)
-        4 -> copy(riesgo = value)
-        else -> copy(prueba = value)
+    operator fun get(field: String): String = values[field].orEmpty()
+
+    val isEmpty: Boolean get() = values.values.all { it.isBlank() }
+
+    /** ¿Están todos los [fields] con texto? */
+    fun isComplete(fields: List<Field>): Boolean = fields.isNotEmpty() && fields.all { this[it.id].isNotBlank() }
+
+    fun with(field: String, value: String): Answer = copy(values = values + (field to value))
+
+    /** Solo los campos del formulario, sin espacios sobrantes. */
+    fun trimmed(fields: List<Field>): Answer = copy(values = fields.associate { it.id to this[it.id].trim() })
+
+    /** Pares (etiqueta, texto) para mostrar: primero los campos del ejercicio, luego cualquier otro que traiga. */
+    fun display(fields: List<Field>): List<Pair<String, String>> {
+        val known = fields.map { it.id }
+        val extra = values.keys.filter { it !in known }.sorted()
+        return (fields.map { it.etiqueta to this[it.id] } +
+            extra.map { (if (it == FREE_TEXT) "Respuesta" else MindLogic.axisLabel(it)) to this[it] })
+            .filter { it.second.isNotBlank() }
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
-        KEYS.zip(fields).forEach { (k, v) -> put(k, v) }
+        values.forEach { (k, v) -> put(k, v) }
         enviado?.let { put("enviado", it) }
     }
 
     companion object {
-        val KEYS = listOf("cliente", "numeros", "momento", "ventaja", "riesgo", "prueba")
-        val LABELS = listOf("Cliente", "Cómo cobras + números", "Por qué ahora", "Tu ventaja", "Qué lo mataría", "Prueba barata")
+        /** Clave de una respuesta que llegó como texto suelto. */
+        const val FREE_TEXT = "texto"
+
+        /** Los seis campos de la v0.10 (ejercicios que no traen "campos"). */
+        val BUSINESS_FIELDS = listOf(
+            Field("cliente", "Cliente"),
+            Field("numeros", "Cómo cobras + números"),
+            Field("momento", "Por qué ahora"),
+            Field("ventaja", "Tu ventaja"),
+            Field("riesgo", "Qué lo mataría"),
+            Field("prueba", "Prueba barata"),
+        )
 
         fun fromJson(o: JSONObject): Answer {
-            fun s(vararg k: String) = k.firstNotNullOfOrNull { key -> o.optString(key, "").takeIf { it.isNotBlank() } } ?: ""
-            return Answer(
-                cliente = s("cliente"),
-                numeros = s("numeros", "números"),
-                momento = s("momento"),
-                ventaja = s("ventaja"),
-                riesgo = s("riesgo"),
-                prueba = s("prueba"),
-                enviado = o.optString("enviado", "").takeIf { it.isNotBlank() },
-            )
+            val values = o.keys().asSequence().filter { it != "enviado" }.mapNotNull { k ->
+                (o.opt(k) as? String)?.let { (if (k == "números") "numeros" else k) to it }
+            }.toMap()
+            return Answer(values, o.optString("enviado", "").takeIf { it.isNotBlank() })
         }
     }
 }
 
 /**
- * La nota "Mente — respuestas desde Aura": Aura reescribe solo su primer bloque ```json
- * (`{ "version": 1, "respuestas": { "<idReto>": {…} } }`) y conserva el resto del texto y las demás respuestas.
+ * La nota "Mente — respuestas desde Aura". Aura reescribe solo su primer bloque ```json:
+ * `{ "version": 1, "respuestas": { "<idEjercicio>": { "<idReto>": { "<idCampo>": "…", "enviado": "…" } } } }`
+ * y conserva el resto del texto y las demás respuestas. El formato plano de la v0.10
+ * (`{ "<idReto>": {…} }`) se lee como de "retos-negocio" y se migra al escribir.
  */
 object AnswersNote {
     const val MARKER = "Mente — respuestas desde Aura"
     const val DEFAULT_NAME = "$MARKER.md"
+    /** Ejercicio al que se asignan las respuestas del formato viejo. */
+    const val LEGACY_EXERCISE = MindState.BUSINESS_ID
 
     /** ¿Es la nota de respuestas? Tolera guion normal o largo y mayúsculas. */
     fun matches(name: String): Boolean {
@@ -69,26 +76,54 @@ object AnswersNote {
 
     private val FENCE = Regex("""^\s*```\s*([\w-]*)\s*$""")
 
-    /** Respuestas guardadas en la nota (vacío si no hay bloque o el JSON es inválido). */
-    fun parse(note: String?): Map<String, Answer> {
-        val root = block(note.orEmpty())?.let { (s, e) -> runCatching { JSONObject(note!!.lines().subList(s + 1, e).joinToString("\n")) }.getOrNull() }
+    /** Respuestas de la nota por ejercicio y reto (vacío si no hay bloque o el JSON es inválido). */
+    fun parse(note: String?): Map<String, Map<String, Answer>> {
+        val text = note.orEmpty()
+        val root = block(text)?.let { (s, e) -> runCatching { JSONObject(text.lines().subList(s + 1, e).joinToString("\n")) }.getOrNull() }
             ?: return emptyMap()
-        val r = root.optJSONObject("respuestas") ?: return emptyMap()
-        return r.keys().asSequence().mapNotNull { k -> r.optJSONObject(k)?.let { k to Answer.fromJson(it) } }.toMap()
+        val nested = normalize(root.optJSONObject("respuestas") ?: return emptyMap())
+        return nested.keys().asSequence().associateWith { ex ->
+            val m = nested.getJSONObject(ex)
+            m.keys().asSequence().mapNotNull { id -> m.optJSONObject(id)?.let { id to Answer.fromJson(it) } }.toMap()
+        }
+    }
+
+    /** ¿Es una respuesta (valores de texto) y no un grupo de respuestas de un ejercicio? */
+    private fun isAnswer(o: JSONObject): Boolean {
+        val keys = o.keys().asSequence().toList()
+        return keys.isNotEmpty() && keys.none { o.opt(it) is JSONObject }
+    }
+
+    /** Pasa el formato plano al anidado (sin pisar respuestas que ya estén en el anidado). */
+    private fun normalize(respuestas: JSONObject): JSONObject {
+        val out = JSONObject()
+        val legacy = JSONObject()
+        respuestas.keys().asSequence().toList().forEach { k ->
+            val v = respuestas.optJSONObject(k) ?: return@forEach
+            if (isAnswer(v)) legacy.put(k, v) else out.put(k, v)
+        }
+        if (legacy.length() > 0) {
+            val group = out.optJSONObject(LEGACY_EXERCISE) ?: JSONObject().also { out.put(LEGACY_EXERCISE, it) }
+            legacy.keys().asSequence().toList().forEach { id -> if (!group.has(id)) group.put(id, legacy.get(id)) }
+        }
+        return out
     }
 
     /**
-     * Devuelve la nota con la respuesta [id] agregada o reemplazada. Si la nota no tiene bloque json (o es inválido)
-     * se agrega uno al final; si el JSON es inválido, lanza excepción para no borrar lo que hubiera.
+     * Devuelve la nota con la respuesta del reto [challengeId] del ejercicio [exerciseId] agregada o reemplazada.
+     * Si la nota no tiene bloque json se agrega uno al final; si el JSON es inválido, lanza excepción
+     * para no borrar lo que hubiera.
      */
-    fun merge(note: String?, id: String, answer: Answer): String {
+    fun merge(note: String?, exerciseId: String, challengeId: String, answer: Answer): String {
         val text = note.orEmpty()
         val lines = text.lines()
         val range = block(text)
         val root = if (range == null) JSONObject() else JSONObject(lines.subList(range.first + 1, range.second).joinToString("\n").ifBlank { "{}" })
         if (!root.has("version")) root.put("version", 1)
-        val respuestas = root.optJSONObject("respuestas") ?: JSONObject().also { root.put("respuestas", it) }
-        respuestas.put(id, answer.toJson())
+        val respuestas = normalize(root.optJSONObject("respuestas") ?: JSONObject())
+        root.put("respuestas", respuestas)
+        val group = respuestas.optJSONObject(exerciseId) ?: JSONObject().also { respuestas.put(exerciseId, it) }
+        group.put(challengeId, answer.toJson())
         val json = Pretty.write(root, order = listOf("version", "respuestas"))
         return if (range == null) {
             val head = if (text.isBlank()) "# $MARKER\n" else text.trimEnd() + "\n"
@@ -113,12 +148,17 @@ object AnswersNote {
 
 /** JSON legible para Obsidian: sangría de 2, sin escapar "/" ni tildes, y orden estable de claves. */
 internal object Pretty {
-    fun write(v: Any?, order: List<String> = Answer.KEYS + "enviado", indent: String = ""): String = when (v) {
+    private val CHILD_ORDER = Answer.BUSINESS_FIELDS.map { it.id }
+
+    fun write(v: Any?, order: List<String> = CHILD_ORDER, indent: String = ""): String = when (v) {
         null, JSONObject.NULL -> "null"
         is JSONObject -> {
-            val keys = v.keys().asSequence().toList().sortedWith(compareBy({ k -> order.indexOf(k).let { if (it < 0) Int.MAX_VALUE else it } }))
+            // Orden estable: las claves conocidas primero, luego alfabético y "enviado" al final.
+            val keys = v.keys().asSequence().toList().sortedWith(
+                compareBy<String>({ if (it == "enviado") 1 else 0 }, { k -> order.indexOf(k).let { if (it < 0) Int.MAX_VALUE else it } }, { it }),
+            )
             if (keys.isEmpty()) "{}" else keys.joinToString(",\n", "{\n", "\n$indent}") { k ->
-                "$indent  ${quote(k)}: ${write(v.get(k), Answer.KEYS + "enviado", "$indent  ")}"
+                "$indent  ${quote(k)}: ${write(v.get(k), CHILD_ORDER, "$indent  ")}"
             }
         }
         is JSONArray -> if (v.length() == 0) "[]" else
@@ -159,7 +199,12 @@ class MindLocal(private val dir: File) {
         if (!tmp.renameTo(file)) { file.writeText(tmp.readText()); tmp.delete() }
     }
 
-    private fun section(name: String): Map<String, Answer> {
+    private fun section(name: String): Map<String, Answer> = rawSection(name).mapKeys { (k, _) ->
+        // v0.10 guardaba lo enviado por id de reto: eran de "retos-negocio".
+        if (name == "sent" && '/' !in k) "${AnswersNote.LEGACY_EXERCISE}/$k" else k
+    }
+
+    private fun rawSection(name: String): Map<String, Answer> {
         val s = load().optJSONObject(name) ?: return emptyMap()
         return s.keys().asSequence().mapNotNull { k -> s.optJSONObject(k)?.let { k to Answer.fromJson(it) } }.toMap()
     }
@@ -173,15 +218,15 @@ class MindLocal(private val dir: File) {
         save(o)
     }
 
-    /** Respuestas enviadas desde Aura, por id de reto. */
+    /** Respuestas enviadas desde Aura, por clave "<idEjercicio>/<idReto>". */
     @Synchronized fun sent(): Map<String, Answer> = section("sent")
 
-    /** Registra el envío y borra el borrador. */
-    @Synchronized fun markSent(key: String, id: String, answer: Answer) {
+    /** Registra el envío (clave "<idEjercicio>/<idReto>") y borra su borrador. */
+    @Synchronized fun markSent(key: String, answer: Answer) {
         val o = load()
         o.optJSONObject("drafts")?.remove(key)
         val s = o.optJSONObject("sent") ?: JSONObject().also { o.put("sent", it) }
-        s.put(id, answer.toJson())
+        s.put(key, answer.toJson())
         save(o)
     }
 }

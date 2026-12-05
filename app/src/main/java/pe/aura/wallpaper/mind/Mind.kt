@@ -32,8 +32,20 @@ data class Challenge(
     val evaluacion: Evaluation? = null,
 )
 
-/** Evaluación de un reto: versión realista, motivo por eje y consejo para la próxima. */
-data class Evaluation(val realista: String?, val motivos: Map<String, String>, val proxima: String?)
+/** Evaluación de un reto: versión corregida/realista, motivo por eje y consejo para la próxima. */
+data class Evaluation(val version: String?, val motivos: Map<String, String>, val proxima: String?) {
+    /** Nombre viejo de [version]. */
+    val realista: String? get() = version
+}
+
+/** Eje de la rúbrica (cada uno 1–5). */
+data class Axis(val id: String, val nombre: String)
+
+/** Campo del formulario de respuesta. */
+data class Field(val id: String, val etiqueta: String, val lineas: Int = 3)
+
+/** Frase del banco (p. ej. inglés → español). */
+data class Phrase(val en: String, val es: String, val fecha: LocalDate?)
 
 enum class Origin { RETO, REGISTRO, CLAUDE, OTRO }
 
@@ -46,7 +58,13 @@ data class BusinessModel(
     val ejes: Map<String, Int>,
     val rubros: List<String>,
     val resumen: String?,
+    /** Ruta de la nota propia del modelo. */
     val nota: String?,
+    /** Ruta de la nota de origen (reto o registro). */
+    val fuente: String? = null,
+    val motivos: Map<String, String> = emptyMap(),
+    val version: String? = null,
+    val prueba: String? = null,
 )
 
 data class Exercise(
@@ -58,14 +76,40 @@ data class Exercise(
     val dias: Set<DayOfWeek> = emptySet(),
     val hora: LocalTime? = null,
     val retos: List<Challenge> = emptyList(),
-)
+    /** Subcarpeta en la bóveda ("Mente/Inglés"). */
+    val carpeta: String? = null,
+    val seccionRespuesta: String = "Mi respuesta",
+    val seccionEvaluacion: String = "Evaluación",
+    val etiquetaVersion: String = "Versión realista",
+    val ejes: List<Axis> = emptyList(),
+    val campos: List<Field> = emptyList(),
+    val frases: List<Phrase> = emptyList(),
+) {
+    /** Campos del formulario: los del ejercicio o, si no trae, los seis de negocio (compatibilidad). */
+    val fields: List<Field> get() = campos.ifEmpty { Answer.BUSINESS_FIELDS }
+
+    /** Nombre del eje: el de "ejes" o, si falta, la etiqueta con tildes repuestas. */
+    fun axisName(id: String): String = ejes.firstOrNull { it.id == id }?.nombre ?: MindLogic.axisLabel(id)
+
+    /** Puntaje máximo: 5 por eje declarado; sin ejes (o con 5 o más), 25. */
+    val maxScore: Int get() = if (ejes.size in 1..4) ejes.size * 5 else 25
+}
 
 /** Estado de la nota "Mente — estado" (la escribe Claude; Aura solo la lee). */
 data class MindState(
     val vault: String?,
     val ejercicios: List<Exercise>,
     val mejoresModelos: List<BusinessModel> = emptyList(),
+    /** Carpeta de Mente dentro de la bóveda ("Mente"): prefijo que se quita al resolver rutas. */
+    val carpetaMente: String? = null,
 ) {
+    fun exercise(id: String?): Exercise? = ejercicios.firstOrNull { it.id == id }
+
+    /** Los mejores modelos pertenecen a "retos-negocio" (o al primer ejercicio si ninguno tiene ese id). */
+    fun modelsFor(ex: Exercise): List<BusinessModel> {
+        val owner = exercise(BUSINESS_ID) ?: ejercicios.firstOrNull()
+        return if (owner?.id == ex.id) mejoresModelos else emptyList()
+    }
 
     companion object {
         /**
@@ -81,8 +125,17 @@ data class MindState(
                 o.str("vault", "boveda", "bóveda"),
                 exercises,
                 (0 until models.length()).mapNotNull { i -> models.optJSONObject(i)?.let(::parseModel) },
+                o.str("carpetaMente", "mindFolder"),
             )
         }
+
+        const val BUSINESS_ID = "retos-negocio"
+
+        private fun objects(a: JSONArray?): List<JSONObject> =
+            if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+
+        private fun reasons(o: JSONObject?): Map<String, String> =
+            o?.keys()?.asSequence()?.mapNotNull { k -> o.str(k)?.let { k to it } }?.toMap() ?: emptyMap()
 
         private fun parseModel(o: JSONObject) = BusinessModel(
             titulo = o.str("titulo", "title") ?: "(sin título)",
@@ -98,6 +151,10 @@ data class MindState(
             rubros = strings(o.opt("rubros") ?: o.opt("sectors")),
             resumen = o.str("resumen", "summary"),
             nota = o.str("nota", "note"),
+            fuente = o.str("fuente", "source"),
+            motivos = reasons(o.optJSONObject("motivos")),
+            version = o.str("version", "realista"),
+            prueba = o.str("prueba", "test"),
         )
 
         private fun axes(o: JSONObject?): Map<String, Int> =
@@ -118,13 +175,11 @@ data class MindState(
             o ?: return null
             val motivos = o.optJSONObject("motivos") ?: o.optJSONObject("reasons")
             val ev = Evaluation(
-                realista = o.str("realista", "realistic"),
-                motivos = motivos?.keys()?.asSequence()?.mapNotNull { k ->
-                    motivos.str(k)?.let { k to it }
-                }?.toMap() ?: emptyMap(),
+                version = o.str("version", "versión", "realista", "realistic"),
+                motivos = reasons(motivos),
                 proxima = o.str("proxima", "próxima", "next"),
             )
-            return ev.takeIf { it.realista != null || it.motivos.isNotEmpty() || it.proxima != null }
+            return ev.takeIf { it.version != null || it.motivos.isNotEmpty() || it.proxima != null }
         }
 
         private fun parseExercise(o: JSONObject, index: Int): Exercise {
@@ -138,6 +193,23 @@ data class MindState(
                 dias = days(o.opt("dias") ?: o.opt("days")),
                 hora = o.str("hora", "time")?.let { runCatching { LocalTime.parse(it.padStart(5, '0')) }.getOrNull() },
                 retos = (0 until retos.length()).mapNotNull { j -> retos.optJSONObject(j)?.let { parseChallenge(it, j) } },
+                carpeta = o.str("carpeta", "folder"),
+                seccionRespuesta = o.str("seccionRespuesta") ?: "Mi respuesta",
+                seccionEvaluacion = o.str("seccionEvaluacion") ?: "Evaluación",
+                etiquetaVersion = o.str("etiquetaVersion") ?: "Versión realista",
+                ejes = objects(o.optJSONArray("ejes")).mapNotNull { a ->
+                    a.str("id")?.let { id -> Axis(id, a.str("nombre", "name") ?: MindLogic.axisLabel(id)) }
+                }.distinctBy { it.id },
+                campos = objects(o.optJSONArray("campos")).mapNotNull { f ->
+                    f.str("id")?.let { id ->
+                        Field(id, f.str("etiqueta", "label", "nombre") ?: id, f.int("lineas", "lines")?.coerceIn(1, 30) ?: 3)
+                    }
+                }.distinctBy { it.id },
+                frases = objects(o.optJSONArray("frases")).mapNotNull { f ->
+                    val en = f.str("en"); val es = f.str("es")
+                    if (en == null && es == null) null
+                    else Phrase(en.orEmpty(), es.orEmpty(), f.str("fecha")?.let { runCatching { LocalDate.parse(it) }.getOrNull() })
+                },
             )
         }
 
@@ -159,7 +231,7 @@ data class MindState(
                 pregunta = o.str("pregunta", "question"),
                 respuesta = when (val r = o.opt("respuesta") ?: o.opt("answer")) {
                     is JSONObject -> Answer.fromJson(r).takeIf { !it.isEmpty }
-                    is String -> r.trim().takeIf(String::isNotEmpty)?.let { Answer(texto = it) }
+                    is String -> r.trim().takeIf(String::isNotEmpty)?.let { Answer(mapOf(Answer.FREE_TEXT to it)) }
                     else -> null
                 },
                 evaluacion = parseEvaluation(o.optJSONObject("evaluacion") ?: o.optJSONObject("evaluación") ?: o.optJSONObject("evaluation")),
@@ -280,7 +352,8 @@ object MindLogic {
     }
 
     /** La respuesta a mostrar: la de la nota de estado y, si aún no llegó, la que se envió desde Aura. */
-    fun answerFor(c: Challenge, sentLocally: Map<String, Answer>): Answer? = c.respuesta ?: sentLocally[c.id]
+    fun answerFor(ex: Exercise, c: Challenge, sentLocally: Map<String, Answer>): Answer? =
+        c.respuesta ?: sentLocally[localKey(ex, c)]
 
     /** Retos evaluados con puntaje, del más antiguo al más reciente (lo que dibuja el gráfico). */
     fun evaluated(ex: Exercise): List<Challenge> =
@@ -299,14 +372,23 @@ object MindLogic {
     /** Eje más bajo de un reto (en empate, el primero en orden alfabético). */
     fun weakestOf(c: Challenge): String? = c.ejes.entries.minWithOrNull(compareBy({ it.value }, { it.key }))?.key
 
-    /** "Para la próxima" de un reto evaluado: el consejo de la evaluación o, si no trae, su eje más bajo (con tildes). */
-    fun tipFor(c: Challenge): String? = c.evaluacion?.proxima ?: weakestOf(c)?.let(::axisLabel)
+    /** "Para la próxima" de un reto evaluado: el consejo de la evaluación o, si no trae, el nombre de su eje más bajo. */
+    fun tipFor(ex: Exercise, c: Challenge): String? = c.evaluacion?.proxima ?: weakestOf(c)?.let(ex::axisName)
 
-    /** Ejes de un reto para la rúbrica: los puntuados y los que solo traen motivo, en orden alfabético. */
-    fun rubric(c: Challenge): List<Triple<String, Int?, String?>> {
-        val motivos = c.evaluacion?.motivos.orEmpty()
-        return (c.ejes.keys + motivos.keys).toSortedSet().map { Triple(it, c.ejes[it], motivos[it]) }
+    /** Fila de la rúbrica: eje, nombre a mostrar, puntaje 1–5 (o null) y motivo. */
+    data class RubricRow(val id: String, val nombre: String, val puntaje: Int?, val motivo: String?)
+
+    /** Rúbrica: primero los ejes declarados por el ejercicio (en su orden), luego otros que traiga el reto. */
+    fun rubric(ex: Exercise, scores: Map<String, Int>, motivos: Map<String, String>): List<RubricRow> {
+        val declared = ex.ejes.map { it.id }
+        val extra = (scores.keys + motivos.keys).filter { it !in declared }.toSortedSet()
+        return (declared.filter { it in scores || it in motivos } + extra)
+            .map { RubricRow(it, ex.axisName(it), scores[it], motivos[it]) }
     }
+
+    fun rubric(ex: Exercise, c: Challenge) = rubric(ex, c.ejes, c.evaluacion?.motivos.orEmpty())
+
+    fun rubric(ex: Exercise, m: BusinessModel) = rubric(ex, m.ejes, m.motivos)
 
     private val ACCENTS = mapOf(
         "numeros" to "números", "economia" to "economía", "logica" to "lógica", "ejecucion" to "ejecución",

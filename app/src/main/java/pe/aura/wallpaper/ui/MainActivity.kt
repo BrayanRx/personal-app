@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,6 +38,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -57,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,14 +115,27 @@ class MainActivity : ComponentActivity() {
                     background = Color(0xFF0E0F12),
                     surface = Color(0xFF16171C),
                 ),
-            ) { AuraApp(initialTab = intent.getIntExtra(EXTRA_TAB, 0)) }
+            ) { AuraApp(initialTab = intent.getIntExtra(EXTRA_TAB, 0), openExercise = openExercise) }
         }
-        if (savedInstanceState == null) handleMindCopy(intent)
+        if (savedInstanceState == null) {
+            handleMindOpen(intent)
+            handleMindCopy(intent)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handleMindOpen(intent)
         handleMindCopy(intent)
+    }
+
+    /** Ejercicio cuya carpeta hay que abrir (notificación de Mente). */
+    private val openExercise = androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    private fun handleMindOpen(intent: Intent?) {
+        val id = intent?.getStringExtra(EXTRA_MIND_EXERCISE) ?: return
+        intent.removeExtra(EXTRA_MIND_EXERCISE)
+        openExercise.value = id
     }
 
     /** Acción "Copiar prompt" de la notificación de Mente: copia el prompt del siguiente paso y abre Claude. */
@@ -142,6 +159,8 @@ class MainActivity : ComponentActivity() {
         const val TAB_MIND = 4
         /** Id del ejercicio cuyo prompt hay que copiar (acción de la notificación). */
         const val EXTRA_MIND_COPY = "mind_copy"
+        /** Id del ejercicio cuya carpeta abre la notificación de Mente. */
+        const val EXTRA_MIND_EXERCISE = "mind_exercise"
     }
 
     override fun onResume() {
@@ -157,16 +176,32 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AuraApp(initialTab: Int) {
+private fun AuraApp(initialTab: Int, openExercise: androidx.compose.runtime.MutableState<String?>) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings = remember { Settings(context) }
     var version by remember { mutableIntStateOf(0) }
     var syncVersion by remember { mutableIntStateOf(0) }
     var financeVersion by remember { mutableIntStateOf(0) }
-    var tab by remember { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
+    var tab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
     var mindVersion by remember { mutableIntStateOf(0) }
+    // Nivel abierto en Mente: sobrevive a rotar, a cambiar de pestaña y a volver a la app.
+    var mindNavRaw by rememberSaveable { mutableStateOf(arrayListOf("root")) }
+    val mindNav = pe.aura.wallpaper.mind.MindNav.decode(mindNavRaw)
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
+
+    // La notificación de un ejercicio abre directamente su carpeta.
+    LaunchedEffect(openExercise.value) {
+        val id = openExercise.value ?: return@LaunchedEffect
+        tab = MainActivity.TAB_MIND
+        mindNavRaw = pe.aura.wallpaper.mind.MindNav.forExercise(id).encode()
+        openExercise.value = null
+    }
+    // Atrás sube un nivel en Mente; en la raíz, comportamiento normal.
+    BackHandler(enabled = tab == MainActivity.TAB_MIND && mindNav.canPop) { mindNavRaw = mindNav.pop().encode() }
 
     // Cualquier cambio guardado (desde la app, la sincronización o el fondo) refresca la UI.
     DisposableEffect(settings) {
@@ -188,11 +223,22 @@ private fun AuraApp(initialTab: Int) {
         if (settings.lockAutoUpdate) scope.launch(Dispatchers.Default) { runCatching { LockScreen.apply(context) } }
     }
 
+    // Deslizar hacia abajo: sincroniza la bóveda y relee la nota abierta en Mente.
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshing = true
+            scope.launch {
+                withContext(Dispatchers.IO) { runCatching { VaultSync.sync(context) } }
+                refreshTick++
+                refreshing = false
+            }
+        },
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding(),
+    ) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .systemBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -230,9 +276,10 @@ private fun AuraApp(initialTab: Int) {
             1 -> AgendaScreen(version, ::dataChanged)
             2 -> SleepScreen(settings, version)
             3 -> FinanceScreen(settings, version, financeVersion)
-            else -> MindScreen(settings, version + mindVersion)
+            else -> MindScreen(settings, version + mindVersion, mindNav, { mindNavRaw = it.encode() }, refreshTick)
         }
         Spacer(Modifier.height(24.dp))
+    }
     }
 }
 

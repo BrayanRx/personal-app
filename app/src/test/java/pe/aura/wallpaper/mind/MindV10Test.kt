@@ -15,7 +15,13 @@ class MindV10Test {
 
     @get:Rule val tmp = TemporaryFolder()
 
-    private val answer = Answer("Oficinas pequeñas", "S/ 20 por kilo", "Más gente vuelve a la oficina", "Ruta propia", "Un competidor más barato", "Diez pedidos en una semana")
+    private val answer = Answer(
+        mapOf(
+            "cliente" to "Oficinas pequeñas", "numeros" to "S/ 20 por kilo", "momento" to "Más gente vuelve a la oficina",
+            "ventaja" to "Ruta propia", "riesgo" to "Un competidor más barato", "prueba" to "Diez pedidos en una semana",
+        ),
+    )
+    private val biz = "retos-negocio"
 
     @Test fun sendKeepsOtherAnswersAndTheRestOfTheNote() {
         val note = """
@@ -31,34 +37,34 @@ class MindV10Test {
             - también se conserva
         """.trimIndent()
         val sent = answer.copy(enviado = "2026-12-01T19:30:00-05:00")
-        val out = AnswersNote.merge(note, "r2", sent)
+        val out = AnswersNote.merge(note, biz, "r2", sent)
 
         assertTrue(out.startsWith("# Mente — respuestas desde Aura\n\nTexto que escribió Claude y no se toca.\n\n```json\n"))
         assertTrue(out.endsWith("```\n\n## Notas al pie\n- también se conserva"))
-        val parsed = AnswersNote.parse(out)
-        assertEquals(setOf("r1", "r2"), parsed.keys)
-        assertEquals("Vecinos", parsed["r1"]!!.cliente)
+        val parsed = AnswersNote.parse(out)[biz]!!
+        assertEquals(setOf("r1", "r2"), parsed.keys)          // la respuesta vieja (formato plano) se migró
+        assertEquals("Vecinos", parsed["r1"]!!["cliente"])
         assertEquals(sent, parsed["r2"])
-        assertEquals("se conserva", JSONObject(NoteJson.extract(out)).getJSONObject("respuestas").getJSONObject("r1").getString("extra"))
+        assertEquals("se conserva", JSONObject(NoteJson.extract(out)).getJSONObject("respuestas").getJSONObject(biz).getJSONObject("r1").getString("extra"))
         assertTrue(out.contains("\"numeros\": \"S/ 20 por kilo\""))   // legible: sin escapar "/"
 
         // Reenviar el mismo reto lo reemplaza, no lo duplica.
-        val again = AnswersNote.merge(out, "r2", sent.copy(prueba = "Cinco pedidos"))
-        assertEquals("Cinco pedidos", AnswersNote.parse(again)["r2"]!!.prueba)
-        assertEquals(2, AnswersNote.parse(again).size)
+        val again = AnswersNote.merge(out, biz, "r2", sent.with("prueba", "Cinco pedidos"))
+        assertEquals("Cinco pedidos", AnswersNote.parse(again)[biz]!!["r2"]!!["prueba"])
+        assertEquals(2, AnswersNote.parse(again)[biz]!!.size)
     }
 
     @Test fun sendToNoteWithoutJsonAddsABlock() {
-        val out = AnswersNote.merge("# Mi nota\n\nSin bloque todavía.", "r9", answer)
+        val out = AnswersNote.merge("# Mi nota\n\nSin bloque todavía.", biz, "r9", answer)
         assertTrue(out.startsWith("# Mi nota\n\nSin bloque todavía.\n\n```json\n"))
-        assertEquals(answer, AnswersNote.parse(out)["r9"])
+        assertEquals(answer, AnswersNote.parse(out)[biz]!!["r9"])
         assertEquals(1, JSONObject(NoteJson.extract(out)).getInt("version"))
-        assertEquals(answer, AnswersNote.parse(AnswersNote.merge(null, "r9", answer))["r9"])
+        assertEquals(answer, AnswersNote.parse(AnswersNote.merge(null, biz, "r9", answer))[biz]!!["r9"])
     }
 
     @Test(expected = Exception::class)
     fun invalidJsonIsNotOverwritten() {
-        AnswersNote.merge("```json\n{ roto\n```", "r1", answer)
+        AnswersNote.merge("```json\n{ roto\n```", biz, "r1", answer)
     }
 
     @Test fun answersNoteName() {
@@ -68,12 +74,13 @@ class MindV10Test {
     }
 
     @Test fun draftSurvivesClosingTheApp() {
-        MindLocal(tmp.root).saveDraft("practica/r2", Answer(cliente = "Oficinas", numeros = "S/ 10"))
+        val d = Answer(mapOf("cliente" to "Oficinas", "numeros" to "S/ 10"))
+        MindLocal(tmp.root).saveDraft("practica/r2", d)
         val reopened = MindLocal(tmp.root)                    // otra instancia = app reabierta
-        assertEquals(Answer(cliente = "Oficinas", numeros = "S/ 10"), reopened.draft("practica/r2"))
-        reopened.markSent("practica/r2", "r2", answer)
+        assertEquals(d, reopened.draft("practica/r2"))
+        reopened.markSent("practica/r2", answer)
         assertNull(MindLocal(tmp.root).draft("practica/r2"))  // al enviar se borra el borrador
-        assertEquals(answer, MindLocal(tmp.root).sent()["r2"])
+        assertEquals(answer, MindLocal(tmp.root).sent()["practica/r2"])
         reopened.saveDraft("otro/x", Answer())                // borrador vacío no se guarda
         assertNull(reopened.draft("otro/x"))
     }
@@ -97,29 +104,29 @@ class MindV10Test {
         assertEquals(Estado.EVALUADO, MindLogic.view(ex, c, emptySet()))
         assertEquals("Lavandería por suscripción", c.tema)
         assertEquals("¿Quién pagaría cada semana?", c.pregunta)
-        assertEquals("Oficinas pequeñas", c.respuesta!!.cliente)
-        assertEquals("Empezar con un solo edificio.", c.evaluacion!!.realista)
-        assertEquals("Calcula el margen.", MindLogic.tipFor(c))
+        assertEquals("Oficinas pequeñas", c.respuesta!!["cliente"])
+        assertEquals("Empezar con un solo edificio.", c.evaluacion!!.version)
+        assertEquals("Calcula el margen.", MindLogic.tipFor(ex, c))
         assertEquals("numeros", MindLogic.weakestOf(c))
         assertEquals("números", MindLogic.axisLabel(MindLogic.weakestAxis(ex)!!))  // con tilde
-        val rubric = MindLogic.rubric(c)
+        val rubric = MindLogic.rubric(ex, c)
         assertEquals(5, rubric.size)
-        assertEquals(Triple("numeros", 2, "Falta el costo por pedido."), rubric.first { it.first == "numeros" })
+        assertEquals(MindLogic.RubricRow("numeros", "números", 2, "Falta el costo por pedido."), rubric.first { it.id == "numeros" })
 
         val pend = state("""{ "id": "r4", "fecha": "2026-12-03", "tema": "Comida para mascotas", "estado": "pendiente" }""").ejercicios.single()
         val p = MindLogic.last(pend)!!
         assertEquals(Estado.PENDIENTE, MindLogic.view(pend, p, emptySet()))
         // Enviado desde Aura: se ve como respondido con la respuesta local hasta que la nota se actualice.
         assertEquals(Estado.RESPONDIDO, MindLogic.view(pend, p, setOf(MindLogic.localKey(pend, p))))
-        assertEquals(answer, MindLogic.answerFor(p, mapOf("r4" to answer)))
-        assertNull(MindLogic.answerFor(p, emptyMap()))
+        assertEquals(answer, MindLogic.answerFor(pend, p, mapOf("negocios/r4" to answer)))
+        assertNull(MindLogic.answerFor(pend, p, emptyMap()))
 
         val resp = state("""{ "id": "r5", "tema": "Clases en línea", "estado": "respondido", "respuesta": "Texto libre" }""").ejercicios.single()
         val r = MindLogic.last(resp)!!
         assertEquals(Estado.RESPONDIDO, MindLogic.view(resp, r, emptySet()))
-        assertEquals("Texto libre", r.respuesta!!.texto)
+        assertEquals("Texto libre", r.respuesta!![Answer.FREE_TEXT])
         // La respuesta de la nota manda sobre la local.
-        assertEquals("Texto libre", MindLogic.answerFor(r, mapOf("r5" to answer))!!.texto)
+        assertEquals("Texto libre", MindLogic.answerFor(resp, r, mapOf("negocios/r5" to answer))!![Answer.FREE_TEXT])
     }
 
     @Test fun missingNewFieldsDoNotBreak() {
@@ -128,7 +135,7 @@ class MindV10Test {
         val c = MindLogic.last(ex)!!
         assertNull(c.tendencia); assertNull(c.pregunta); assertNull(c.respuesta); assertNull(c.evaluacion)
         assertEquals(listOf("Viejo"), MindLogic.history(ex).map { it.tema })
-        assertEquals("riesgo", MindLogic.tipFor(MindLogic.history(ex).single()))
+        assertEquals("riesgo", MindLogic.tipFor(ex, MindLogic.history(ex).single()))
         assertTrue(state("").mejoresModelos.isEmpty())
     }
 
