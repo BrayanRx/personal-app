@@ -175,6 +175,31 @@ Ejemplo con los datos de arriba: miércoles 09:00 con S/ 100 → pendientes S/ 3
 
 **Recordatorios** (opcionales, apagados por defecto): a las 9:00, "Hoy: Inversión (Banco B) S/ 250" o "Hoy vencen 3 pagos: S/ 228,8", y el día de cada ingreso.
 
+## Mente (retos con Claude)
+
+Pestaña **Mente**. Organiza ejercicios de aprendizaje que haces con Claude: pides un reto con un prompt, Claude crea una nota en Obsidian, la respondes y luego pides la evaluación. Aura lee una nota de la carpeta sincronizada cuyo nombre contiene **`Mente — estado`** (la escribe Claude; Aura solo la lee; mismo mecanismo que las otras notas). Ejemplo **ficticio**:
+
+```json
+{ "version": 1, "vault": "Mi Bóveda",
+  "ejercicios": [ {
+    "id": "practica", "nombre": "Retos de práctica",
+    "promptNuevo": "Dame un reto nuevo…", "promptEvaluar": "Evalúa mi respuesta…", "promptPista": "Dame una pista…",
+    "dias": ["lun", "jue"], "hora": "19:00",
+    "retos": [
+      { "id": "r1", "fecha": "2026-11-26", "tema": "Precio de un café", "nota": "Retos/r1.md",
+        "estado": "evaluado", "puntaje": 17, "ejes": { "claridad": 4, "números": 2, "riesgos": 3 } },
+      { "id": "r2", "fecha": "2026-11-30", "tema": "Abrir una tienda", "nota": "Retos/r2.md", "estado": "pendiente", "puntaje": null, "ejes": null }
+    ] } ] }
+```
+
+- **Siguiente paso** según el último reto: sin retos o `evaluado` → "Pide un reto nuevo" (**Copiar prompt**); `pendiente` → "Responde el reto: …" (**Abrir en Obsidian**, **Copiar «pista»**, **Ya respondí**); `respondido` → "Pide la evaluación" (**Copiar prompt**).
+- **Copiar prompt** copia al portapapeles y abre la app de Claude si está instalada; si no, muestra "Prompt copiado".
+- **Abrir en Obsidian** usa `obsidian://open?vault=…&file=…` (codificado). El nombre de la bóveda sale de la nota y se puede corregir en Ajustes de Mente.
+- **Ya respondí** marca el reto solo en la app; cuando la nota llega con `respondido` o `evaluado`, manda la nota.
+- **Progreso**: último puntaje (/25), promedio de los últimos 5, barras de puntajes y, al tocarlas, el detalle por eje con el **eje más bajo** ("Para la próxima: …").
+- **Recordatorio** los `dias` a la `hora` del ejercicio, con la acción **Copiar prompt**. No avisa en días con agenda propia (`customDays`) ni si ese día ya hay un reto con esa fecha.
+- **Fondo** (opcional, apagado por defecto): una línea con el siguiente paso ("Reto pendiente: …").
+
 ## Fondos
 
 - Cuadrícula de miniaturas en el **orden de rotación**, con la de **hoy** marcada.

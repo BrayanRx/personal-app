@@ -6,6 +6,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
 
+    <!-- Para abrir la app de Claude tras copiar un prompt (visibilidad de paquetes, Android 11+). -->
+    <queries>
+        <package android:name="com.anthropic.claude" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
@@ -43,6 +48,11 @@
         <!-- Recordatorio diario de pagos (Finanzas). -->
         <receiver
             android:name=".finance.FinanceReceiver"
+            android:exported="false" />
+
+        <!-- Recordatorios de Mente. -->
+        <receiver
+            android:name=".mind.MindReceiver"
             android:exported="false" />
 
         <!-- Reprograma las alarmas tras reiniciar, actualizar la app o cambiar la hora. -->

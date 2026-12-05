@@ -95,7 +95,12 @@ class AuraWallpaperService : WallpaperService() {
         override fun onSharedPreferenceChanged(prefs: SharedPreferences?, key: String?) {
             // El estado de sincronización (hora, errores) no afecta al dibujo.
             val k = key.orEmpty()
+            if (k == Settings.KEY_SYNC_MIND_SIG) { requestDraw(force = true); return }
             if (k.startsWith(Settings.SYNC_PREFIX)) return
+            if (k.startsWith(Settings.MIND_PREFIX)) {
+                if (k != Settings.KEY_MIND_VAULT && k != Settings.KEY_MIND_REMINDERS) requestDraw(force = true)
+                return
+            }
             if (k.startsWith(Settings.FINANCE_PREFIX)) {
                 // Saldo de la billetera o plan nuevo: solo redibujar (sin recargar la imagen).
                 if (k.startsWith(Settings.WALLET_PREFIX) || k == Settings.KEY_FINANCE_PLAN_VERSION) requestDraw(force = true)
@@ -123,7 +128,10 @@ class AuraWallpaperService : WallpaperService() {
                 contentDate = today
             }
             // La línea de caprichos depende de la hora: se calcula en cada cuadro (solo si está activada).
-            val footer = runCatching { WalletStore.wallpaperLine(this@AuraWallpaperService) }.getOrNull()
+            val footer = listOfNotNull(
+                runCatching { WalletStore.wallpaperLine(this@AuraWallpaperService) }.getOrNull(),
+                runCatching { pe.aura.wallpaper.mind.MindActions.wallpaperLine(this@AuraWallpaperService) }.getOrNull(),
+            ).joinToString("  ·  ").ifEmpty { null }
             val opts = RenderOptions(settings.showClock, settings.use24h, settings.style, settings.showAgenda, settings.showLastNight, footer)
             val holder = surfaceHolder
             var canvas: Canvas? = null

@@ -13,6 +13,7 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
                 SleepAlarms.reschedule(context)
                 FinanceAlarms.reschedule(context)
+                pe.aura.wallpaper.mind.MindAlarms.reschedule(context)
             }
         }
     }
