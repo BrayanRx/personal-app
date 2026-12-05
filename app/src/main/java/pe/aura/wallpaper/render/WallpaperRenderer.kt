@@ -255,7 +255,8 @@ class WallpaperRenderer(private val context: Context) {
         }
         if (footer != null) {
             val fp = textPaint(regular, w * 0.026f, 0.05f, alpha = 200, shadow = shadow)
-            c.drawText(footer, left, y + footerH * 0.65f, fp)
+            val text = TextUtils.ellipsize(footer, fp, right - left, TextUtils.TruncateAt.END).toString()
+            c.drawText(text, left, y + footerH * 0.65f, fp)
         }
     }
 

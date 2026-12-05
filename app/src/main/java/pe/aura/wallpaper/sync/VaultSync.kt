@@ -9,6 +9,8 @@ import pe.aura.wallpaper.data.QuoteRepository
 import pe.aura.wallpaper.data.Settings
 import pe.aura.wallpaper.finance.FinanceAlarms
 import pe.aura.wallpaper.finance.FinanceRepository
+import pe.aura.wallpaper.mind.MindAlarms
+import pe.aura.wallpaper.mind.MindRepository
 import pe.aura.wallpaper.sleep.SleepAlarms
 
 /**
@@ -50,10 +52,17 @@ object VaultSync {
             settings.syncAgendaSig, settings.syncQuotesSig, force,
         )
         val finance = SyncCore.runFinance(files, FinanceRepository(context), settings.syncFinanceSig, force)
+        val mind = SyncCore.runMind(files, MindRepository(context), settings.syncMindSig, force)
+        settings.syncMindSig = mind.sig
         settings.syncAgendaSig = outcome.agendaSig
         settings.syncQuotesSig = outcome.quotesSig
         settings.syncFinanceSig = finance.sig
-        val errors = outcome.errors + listOfNotNull(finance.error)
+        val errors = outcome.errors + listOfNotNull(finance.error, mind.error)
+        if (mind.changed) {
+            // Si la nota ya trae el reto respondido/evaluado, el marcado local deja de importar.
+            settings.bumpMindVersion()
+            runCatching { MindAlarms.reschedule(context) }
+        }
         settings.saveSyncStatus(now, outcome.activities, outcome.quotes, errors.joinToString("\n").ifEmpty { null })
         if (finance.changed) {
             settings.bumpFinanceVersion()

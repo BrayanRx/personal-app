@@ -98,6 +98,35 @@ class Settings(context: Context) {
     val financeLedgerTime: Long get() = prefs.getLong(KEY_FINANCE_LEDGER_TIME, 0)
     val financeLedgerError: String? get() = prefs.getString(KEY_FINANCE_LEDGER_ERROR, null)
 
+    // ---------- Mente ----------
+
+    /** Nombre de la bóveda para "Abrir en Obsidian" (si está vacío, el de la nota). */
+    var mindVault: String?
+        get() = prefs.getString(KEY_MIND_VAULT, null)
+        set(v) = prefs.edit().putString(KEY_MIND_VAULT, v).apply()
+
+    var mindReminders: Boolean
+        get() = prefs.getBoolean(KEY_MIND_REMINDERS, true)
+        set(v) = prefs.edit().putBoolean(KEY_MIND_REMINDERS, v).apply()
+
+    /** Línea "Reto pendiente: …" en el fondo (apagado por defecto). */
+    var mindOnWallpaper: Boolean
+        get() = prefs.getBoolean(KEY_MIND_WALLPAPER, false)
+        set(v) = prefs.edit().putBoolean(KEY_MIND_WALLPAPER, v).apply()
+
+    /** Retos marcados "Ya respondí" en la app ("ejercicio/reto"). */
+    var mindAnswered: Set<String>
+        get() = prefs.getStringSet(KEY_MIND_ANSWERED, emptySet()).orEmpty().toSet()
+        set(v) = prefs.edit().putStringSet(KEY_MIND_ANSWERED, v).apply()
+
+    var syncMindSig: String?
+        get() = prefs.getString(KEY_SYNC_MIND_SIG, null)
+        set(v) = prefs.edit().putString(KEY_SYNC_MIND_SIG, v).apply()
+
+    fun bumpMindVersion() {
+        prefs.edit().putLong(KEY_MIND_VERSION, prefs.getLong(KEY_MIND_VERSION, 0) + 1).apply()
+    }
+
     // ---------- Sincronización con la bóveda de Obsidian ----------
 
     var syncTreeUri: String?
@@ -133,13 +162,13 @@ class Settings(context: Context) {
 
     /** Fuerza que la próxima sincronización vuelva a leer las notas aunque no hayan cambiado. */
     fun resetSyncSignatures() {
-        prefs.edit().remove(KEY_SYNC_AGENDA_SIG).remove(KEY_SYNC_QUOTES_SIG).remove(KEY_SYNC_FINANCE_SIG).apply()
+        prefs.edit().remove(KEY_SYNC_AGENDA_SIG).remove(KEY_SYNC_QUOTES_SIG).remove(KEY_SYNC_FINANCE_SIG).remove(KEY_SYNC_MIND_SIG).apply()
     }
 
     fun clearSync() {
         prefs.edit().apply {
             listOf(
-                KEY_SYNC_TREE, KEY_SYNC_AGENDA_SIG, KEY_SYNC_QUOTES_SIG, KEY_SYNC_FINANCE_SIG, KEY_SYNC_LAST_ATTEMPT,
+                KEY_SYNC_TREE, KEY_SYNC_AGENDA_SIG, KEY_SYNC_QUOTES_SIG, KEY_SYNC_FINANCE_SIG, KEY_SYNC_MIND_SIG, KEY_SYNC_LAST_ATTEMPT,
                 KEY_SYNC_LAST_TIME, KEY_SYNC_ACTIVITY_COUNT, KEY_SYNC_QUOTE_COUNT, KEY_SYNC_ERROR,
             ).forEach { remove(it) }
         }.apply()
@@ -174,6 +203,15 @@ class Settings(context: Context) {
         const val KEY_SYNC_QUOTE_COUNT = "sync_quote_count"
         const val KEY_SYNC_ERROR = "sync_error"
         const val KEY_SYNC_FINANCE_SIG = "sync_finance_sig"
+        const val KEY_SYNC_MIND_SIG = "sync_mind_sig"
+
+        /** Claves de Mente. */
+        const val MIND_PREFIX = "mind_"
+        const val KEY_MIND_VAULT = "mind_vault"
+        const val KEY_MIND_REMINDERS = "mind_reminders"
+        const val KEY_MIND_WALLPAPER = "mind_wallpaper"
+        const val KEY_MIND_ANSWERED = "mind_answered"
+        const val KEY_MIND_VERSION = "mind_version"
 
         /** Claves de Finanzas: no afectan al dibujo del fondo. */
         const val FINANCE_PREFIX = "finance_"

@@ -43,7 +43,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -111,11 +113,35 @@ class MainActivity : ComponentActivity() {
                 ),
             ) { AuraApp(initialTab = intent.getIntExtra(EXTRA_TAB, 0)) }
         }
+        if (savedInstanceState == null) handleMindCopy(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleMindCopy(intent)
+    }
+
+    /** Acción "Copiar prompt" de la notificación de Mente: copia el prompt del siguiente paso y abre Claude. */
+    private fun handleMindCopy(intent: Intent?) {
+        val id = intent?.getStringExtra(EXTRA_MIND_COPY) ?: return
+        intent.removeExtra(EXTRA_MIND_COPY)
+        val ex = pe.aura.wallpaper.mind.MindRepository(this).state()?.ejercicios?.firstOrNull { it.id == id } ?: return
+        val prompt = pe.aura.wallpaper.mind.MindLogic.nextStep(ex, Settings(this).mindAnswered).prompt
+        if (prompt == null) {
+            Toast.makeText(this, "La nota no trae el prompt de este paso", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!pe.aura.wallpaper.mind.MindActions.copyPrompt(this, prompt)) {
+            Toast.makeText(this, "Prompt copiado", Toast.LENGTH_SHORT).show()
+        }
     }
 
     companion object {
-        /** Pestaña a abrir (0 Fondo, 1 Agenda, 2 Sueño, 3 Finanzas); la usan las notificaciones. */
+        /** Pestaña a abrir (0 Fondo, 1 Agenda, 2 Sueño, 3 Finanzas, 4 Mente); la usan las notificaciones. */
         const val EXTRA_TAB = "tab"
+        const val TAB_MIND = 4
+        /** Id del ejercicio cuyo prompt hay que copiar (acción de la notificación). */
+        const val EXTRA_MIND_COPY = "mind_copy"
     }
 
     override fun onResume() {
@@ -126,6 +152,7 @@ class MainActivity : ComponentActivity() {
             if (changed && Settings(this@MainActivity).lockAutoUpdate) runCatching { LockScreen.apply(this@MainActivity) }
             runCatching { SleepAlarms.reschedule(this@MainActivity) }
             runCatching { pe.aura.wallpaper.finance.FinanceAlarms.reschedule(this@MainActivity) }
+            runCatching { pe.aura.wallpaper.mind.MindAlarms.reschedule(this@MainActivity) }
         }
     }
 }
@@ -138,7 +165,8 @@ private fun AuraApp(initialTab: Int) {
     var version by remember { mutableIntStateOf(0) }
     var syncVersion by remember { mutableIntStateOf(0) }
     var financeVersion by remember { mutableIntStateOf(0) }
-    var tab by remember { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
+    var tab by remember { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
+    var mindVersion by remember { mutableIntStateOf(0) }
 
     // Cualquier cambio guardado (desde la app, la sincronización o el fondo) refresca la UI.
     DisposableEffect(settings) {
@@ -147,6 +175,7 @@ private fun AuraApp(initialTab: Int) {
                 key == Settings.KEY_DATA_VERSION -> version++
                 key?.startsWith(Settings.SYNC_PREFIX) == true -> syncVersion++
                 key?.startsWith(Settings.FINANCE_PREFIX) == true -> financeVersion++
+                key?.startsWith(Settings.MIND_PREFIX) == true || key == Settings.KEY_SYNC_MIND_SIG -> mindVersion++
             }
         }
         settings.prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -183,15 +212,16 @@ private fun AuraApp(initialTab: Int) {
                 modifier = Modifier.padding(bottom = 5.dp),
             )
         }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf("Fondo", "Agenda", "Sueño", "Finanzas").forEachIndexed { i, label ->
-                SegmentedButton(
-                    selected = tab == i,
-                    onClick = { tab = i },
-                    shape = SegmentedButtonDefaults.itemShape(i, 4),
-                    // Sin ícono de check: con 4 pestañas no cabe en pantallas angostas.
-                    icon = {},
-                ) { Text(label, style = body().copy(fontSize = 14.sp), maxLines = 1) }
+        // Pestañas desplazables: con 5 secciones no caben como botones segmentados en pantallas angostas.
+        ScrollableTabRow(
+            selectedTabIndex = tab,
+            edgePadding = 0.dp,
+            containerColor = Color.Transparent,
+            contentColor = Color.White,
+            divider = {},
+        ) {
+            listOf("Fondo", "Agenda", "Sueño", "Finanzas", "Mente").forEachIndexed { i, label ->
+                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label, style = body(), maxLines = 1) })
             }
         }
         MissedSleepPrompt(settings, version)
@@ -199,7 +229,8 @@ private fun AuraApp(initialTab: Int) {
             0 -> FondoScreen(settings, version, syncVersion, ::dataChanged)
             1 -> AgendaScreen(version, ::dataChanged)
             2 -> SleepScreen(settings, version)
-            else -> FinanceScreen(settings, version, financeVersion)
+            3 -> FinanceScreen(settings, version, financeVersion)
+            else -> MindScreen(settings, version + mindVersion)
         }
         Spacer(Modifier.height(24.dp))
     }

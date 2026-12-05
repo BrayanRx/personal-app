@@ -3,6 +3,7 @@ package pe.aura.wallpaper.sync
 import pe.aura.wallpaper.data.ActivityRepository
 import pe.aura.wallpaper.data.QuoteRepository
 import pe.aura.wallpaper.finance.FinanceRepository
+import pe.aura.wallpaper.mind.MindRepository
 
 /** Una nota encontrada en la carpeta. [signature] cambia cuando cambia el archivo. */
 class NoteFile(val name: String, val signature: String, val read: () -> String)
@@ -30,6 +31,25 @@ object SyncCore {
     const val AGENDA_MARKER = "Rutina diaria"
     const val QUOTES_MARKER = "Frases para la app"
     const val FINANCE_MARKER = "Finanzas del mes"
+
+    const val MIND_MARKER = "Mente — estado"
+
+    /** La nota de Mente: nombre con "Mente" y "estado" (tolera guion normal o largo). */
+    fun findMindNote(files: List<NoteFile>): NoteFile? =
+        files.filter {
+            val n = it.name.lowercase()
+            n.endsWith(".md") && n.contains("mente") && n.contains("estado")
+        }.minByOrNull { it.name }
+
+    /** Igual que la de finanzas: opcional, solo si cambió y un JSON inválido no toca la copia local. */
+    fun runMind(files: List<NoteFile>, repo: MindRepository, prevSig: String?, force: Boolean): FinanceOutcome {
+        val note = findMindNote(files) ?: return FinanceOutcome(false, prevSig, null, null)
+        if (!force && note.signature == prevSig) return FinanceOutcome(false, prevSig, null, null)
+        return runCatching { repo.replace(note.read()) }.fold(
+            onSuccess = { FinanceOutcome(true, note.signature, it, null) },
+            onFailure = { FinanceOutcome(false, prevSig, null, "Mente: ${describe(it)}") },
+        )
+    }
 
     data class FinanceOutcome(val changed: Boolean, val sig: String?, val lines: Int?, val error: String?)
 
