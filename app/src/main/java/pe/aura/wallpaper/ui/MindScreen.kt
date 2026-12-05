@@ -494,8 +494,8 @@ private fun InfoDialog(title: String, onDismiss: () -> Unit, onObsidian: (() -> 
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar", color = Accent) } },
-        dismissButton = if (onObsidian == null) null else @Composable {
-            TextButton(onClick = onObsidian) { Text("Abrir en Obsidian", color = Accent) }
+        dismissButton = {
+            if (onObsidian != null) TextButton(onClick = onObsidian) { Text("Abrir en Obsidian", color = Accent) }
         },
     )
 }
