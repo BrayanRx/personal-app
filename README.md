@@ -177,53 +177,85 @@ Ejemplo con los datos de arriba: miércoles 09:00 con S/ 100 → pendientes S/ 3
 
 ## Mente (retos con Claude)
 
-Pestaña **Mente**. Todo el ciclo de un reto se hace dentro de Aura: pides el reto a Claude, lo lees, lo respondes, lo envías y ves la evaluación.
+Pestaña **Mente**. Ejercicios de aprendizaje que haces con Claude (retos de negocio, inglés, cálculo…): pides un reto con un prompt, lo lees y respondes en Aura, lo envías y ves la evaluación.
 
-**Lectura.** Aura lee una nota de la carpeta sincronizada cuyo nombre contiene **`Mente — estado`** (la escribe Claude; Aura solo la lee). Ejemplo **ficticio**:
+### Navegación en carpetas
+
+```
+Mente
+├─ Retos de negocio            (siguiente paso + último puntaje)
+│   ├─ Resumen                 (barras, promedio de 5, "Para la próxima", recordatorio y prompts)
+│   ├─ <reto más reciente>  [actual]
+│   ├─ <retos anteriores> …    (más nuevo primero)
+│   ├─ Mejores modelos de negocio   (solo en "retos-negocio")
+│   └─ Banco de frases              (solo si el ejercicio trae "frases"; con buscador)
+└─ Ajustes
+```
+
+Migas de pan tocables arriba ("Mente › Cálculo mental › …"); **Atrás** sube un nivel. El nivel abierto se conserva al rotar o volver a la app, y la notificación de un ejercicio abre su carpeta.
+
+### Un reto: la nota completa, en vivo
+
+- Encabezado con tema, fecha, estado y puntaje, y la barra de acciones (**Copiar prompt** según el estado y **Abrir en Obsidian**).
+- Aura lee la **nota real** del reto (campo `nota`) desde la **carpeta de Mente** (Ajustes), quita el frontmatter y la parte por encabezados `## `. Cada sección es plegable; "Fuentes" y "Relacionadas" empiezan plegadas.
+- La sección `seccionRespuesta` (pendiente) se reemplaza por el **formulario**: un campo por cada elemento de `campos` (alto según `lineas`), borrador local, **Enviar** y **Copiar «pista»**.
+- La sección `seccionEvaluacion` (evaluado) muestra arriba la **rúbrica** del JSON (nombre de cada eje, puntaje y motivo) y debajo el markdown de la nota.
+- **En vivo**: relee al abrir, al volver a la app y al deslizar hacia abajo; mientras la pantalla está visible revisa cada ~5 s si la nota cambió. Muestra "Actualizado hh:mm".
+- Sin permiso de la carpeta o sin la nota: muestra lo del JSON en las mismas secciones, con el aviso "Da acceso a la carpeta Mente…".
+- Markdown: encabezados, negrita, cursiva, listas (anidadas, numeradas, tareas), tablas, citas, **callouts** de Obsidian (`> [!tip]`, plegables con `-`), código, `[[Nota]]`, `[[Nota|alias]]` y `[[Nota#Encabezado|alias]]` (abren Obsidian), enlaces http. Los bloques `dataview` se ocultan con "(se ve en Obsidian)".
+
+### Datos
+
+Aura lee la nota de la carpeta sincronizada cuyo nombre contiene **`Mente — estado`** (la escribe Claude). Todos los campos nuevos son opcionales: lo que falta se oculta. Ejemplo **ficticio** con un ejercicio genérico (funciona sin código propio):
 
 ```json
-{ "version": 1, "vault": "Mi Bóveda",
+{ "version": 1, "vault": "Mi Bóveda", "carpetaMente": "Mente",
   "ejercicios": [ {
-    "id": "negocios", "nombre": "Retos de negocio",
-    "promptNuevo": "Dame un reto nuevo…", "promptEvaluar": "Evalúa mi reto de negocios…", "promptPista": "Dame una pista…",
+    "id": "calculo-mental", "nombre": "Cálculo mental", "carpeta": "Mente/Cálculo",
+    "promptNuevo": "Dame un reto…", "promptEvaluar": "Evalúa mi cálculo…", "promptPista": "Dame una pista…",
     "dias": ["lun", "jue"], "hora": "19:00",
+    "seccionRespuesta": "Mi cálculo", "seccionEvaluacion": "Revisión", "etiquetaVersion": "Solución",
+    "ejes": [ { "id": "rapidez", "nombre": "Rapidez" }, { "id": "exactitud", "nombre": "Exactitud" } ],
+    "campos": [ { "id": "resultado", "etiqueta": "Resultado y pasos", "lineas": 4 } ],
+    "frases": [ { "en": "to follow up", "es": "hacer seguimiento", "fecha": "2030-01-05" } ],
     "retos": [
-      { "id": "r1", "fecha": "2026-11-26", "tema": "Lavandería por suscripción", "nota": "Retos/r1.md",
-        "estado": "evaluado", "puntaje": 17,
-        "ejes": { "cliente": 4, "numeros": 2, "momento": 3, "ventaja": 4, "riesgo": 4 },
-        "tendencia": "Más personas viven solas en departamentos pequeños…",
-        "pregunta": "¿Quién pagaría cada semana y cuánto?",
-        "respuesta": { "cliente": "…", "numeros": "…", "momento": "…", "ventaja": "…", "riesgo": "…", "prueba": "…" },
-        "evaluacion": { "realista": "Empezar con un solo edificio…", "motivos": { "numeros": "Falta el costo por pedido." }, "proxima": "Calcula el margen." } },
-      { "id": "r2", "fecha": "2026-11-30", "tema": "Comida para mascotas", "nota": "Retos/r2.md", "estado": "pendiente" }
+      { "id": "2030-01-05", "fecha": "2030-01-05", "tema": "Propinas de un grupo",
+        "nota": "Mente/Cálculo/2030-01-05 · Cálculo — Propinas.md", "estado": "evaluado", "puntaje": 7,
+        "ejes": { "rapidez": 4, "exactitud": 3 },
+        "respuesta": { "resultado": "…" },
+        "evaluacion": { "version": "…", "motivos": { "exactitud": "Se olvidó redondear." }, "proxima": "Redondea antes." } }
     ] } ],
   "mejoresModelos": [
-    { "titulo": "Tutorías por audio", "origen": "claude", "fecha": "2026-11-15", "puntaje": 21,
-      "ejes": { "cliente": 5, "numeros": 4 }, "rubros": ["Educación"], "resumen": "…", "nota": "Ideas/tutorias.md" }
+    { "titulo": "Kioscos de libros", "origen": "reto", "fecha": "2030-01-05", "puntaje": 18,
+      "ejes": { "cliente": 4, "numeros": 3 }, "motivos": { "numeros": "Falta el costo del local." },
+      "rubros": ["Cultura"], "resumen": "…", "version": "…", "prueba": "…",
+      "nota": "Mente/Negocios/Modelos/Kioscos de libros.md", "fuente": "Mente/Negocios/2030-01-05 · Kioscos.md" }
   ] }
 ```
 
-Los campos nuevos (`tendencia`, `pregunta`, `respuesta`, `evaluacion`, `mejoresModelos`) son opcionales: si faltan, la pantalla los oculta.
+- Sin `campos`, el formulario usa los seis de negocio (Cliente · Cómo cobras + números · Por qué ahora · Tu ventaja · Qué lo mataría · Prueba barata). Sin `ejes`, los nombres salen de las claves con tildes repuestas (`numeros` → "números"). El total es /25 (o 5 por eje si el ejercicio declara menos de cinco).
+- `evaluacion.realista` (nombre viejo) se lee como `evaluacion.version`.
+- Los **mejores modelos** pertenecen al ejercicio `retos-negocio`: ordenados por puntaje, con chips de rubro, origen ("Reto", "Tu idea", "Idea de Claude") y filtro. Cada uno abre **su propia nota** (`nota`, en vivo y por secciones) y **Ver origen** abre `fuente`. Sin permiso: resumen, rúbrica con motivos, versión y prueba del JSON.
 
-**Escritura.** Al **Enviar**, Aura escribe en la nota cuyo nombre contiene **`Mente — respuestas desde Aura`** (misma carpeta; si no existe, la crea). Solo reescribe su primer bloque `json` y conserva el resto del texto y las demás respuestas:
+### Carpeta de Mente y rutas
+
+En **Mente › Ajustes › Carpeta de Mente** eliges la carpeta `Mente` de tu bóveda (o la bóveda entera) con permiso de **solo lectura**. Las rutas del JSON son relativas a la bóveda: Aura quita el prefijo `carpetaMente/` y baja carpeta por carpeta comparando nombres exactos (NFC; sensible a tildes y a signos como "·", "—", "«»"). El listado se cachea y se vuelve a listar si una ruta no aparece.
+
+### Respuestas
+
+**Enviar** escribe en la nota cuyo nombre contiene **`Mente — respuestas desde Aura`** (carpeta sincronizada; mismo permiso de escritura que Finanzas). Solo reescribe su primer bloque `json` y conserva el resto:
 
 ```json
-{ "version": 1, "respuestas": { "r2": { "cliente": "…", "numeros": "…", "momento": "…", "ventaja": "…", "riesgo": "…", "prueba": "…", "enviado": "2026-12-01T19:30:00-05:00" } } }
+{ "version": 1, "respuestas": {
+    "calculo-mental": { "2030-01-05": { "resultado": "…", "enviado": "2030-01-05T19:30:00-05:00" } },
+    "ingles":         { "2030-01-05": { "texto": "…", "enviado": "2030-01-05T20:10:00-05:00" } } } }
 ```
 
-Usa el mismo permiso de escritura que el registro de Finanzas (si la carpeta se eligió solo con lectura, vuelve a elegirla).
+Dos ejercicios con un reto del mismo id no se pisan. El formato plano de la v0.10 (`{ "<idReto>": {…} }`) se lee como de `retos-negocio` y se migra al escribir. Borradores y "respondido localmente" usan la clave `<idEjercicio>/<idReto>`.
 
-**Pantalla:**
-- **Progreso**: barras con el puntaje (/25) de cada reto evaluado; al tocar una barra, sus cinco ejes. Debajo: último, promedio de los últimos 5 y "Para la próxima: <eje más bajo>" (con tildes: `numeros` → "números").
-- **Reto actual** (el más reciente): título, fecha, tendencia (con scroll) y pregunta guía.
-  - `pendiente`: seis campos (Cliente · Cómo cobras + números · Por qué ahora · Tu ventaja · Qué lo mataría · Prueba barata) con **borrador guardado** al escribir. **Enviar** escribe la respuesta, marca el reto como respondido en la app y ofrece **Copiar «Evalúa mi reto de negocios»**. También **Copiar «pista»**.
-  - `respondido`: tu respuesta (solo lectura) y **Copiar prompt de evaluación**.
-  - `evaluado`: tu respuesta, la **rúbrica** (cinco ejes con puntaje y motivo), la **versión realista**, "Para la próxima" y **Pedir reto nuevo**.
-  - **Abrir en Obsidian** siempre (`obsidian://open?vault=…&file=…`; la bóveda se corrige en Ajustes de Mente).
-- **Historial** (desplegable): retos anteriores (fecha · tema · puntaje · estado); al tocar uno, su detalle en solo lectura.
-- **Mejores modelos de negocio**: ordenados por puntaje, con chips de rubro y origen ("Reto", "Tu idea", "Idea de Claude"); filtro por rubro; al tocar uno, resumen, ejes y **Abrir en Obsidian**.
-- **Copiar prompt** copia al portapapeles y abre la app de Claude si está instalada; si no, muestra "Prompt copiado".
-- **Recordatorio** los `dias` a la `hora` del ejercicio, con la acción **Copiar prompt**. No avisa en días con agenda propia (`customDays`) ni si ese día ya hay un reto con esa fecha.
+### Recordatorios y fondo
+
+- **Recordatorio** los `dias` a la `hora` del ejercicio, con la acción **Copiar prompt**; tocarlo abre la carpeta del ejercicio. No avisa en días con agenda propia (`customDays`) ni si ese día ya hay un reto con esa fecha.
 - **Fondo** (opcional, apagado por defecto): una línea con el siguiente paso ("Reto pendiente: …").
 
 ## Fondos

@@ -100,7 +100,9 @@ object MindAlarms {
         }
         val open = PendingIntent.getActivity(
             context, BASE_CODE + index,
-            Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_MIND),
+            Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_MIND)
+                .putExtra(MainActivity.EXTRA_MIND_EXERCISE, ex.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         // "Copiar prompt" abre Aura (en primer plano puede usar el portapapeles) y de ahí la app de Claude.
@@ -108,6 +110,7 @@ object MindAlarms {
             context, BASE_CODE + 100 + index,
             Intent(context, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_MIND)
+                .putExtra(MainActivity.EXTRA_MIND_EXERCISE, ex.id)
                 .putExtra(MainActivity.EXTRA_MIND_COPY, ex.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -140,8 +143,8 @@ class MindReceiver : BroadcastReceiver() {
 /** Escribe en la nota "Mente — respuestas desde Aura" de la carpeta sincronizada (mismo permiso que Finanzas). */
 object MindVault {
 
-    /** Agrega o reemplaza la respuesta del reto [challengeId], conservando el resto de la nota. */
-    fun writeAnswer(context: Context, challengeId: String, answer: Answer): Result<Unit> = runCatching {
+    /** Agrega o reemplaza la respuesta del reto [challengeId] de [exerciseId], conservando el resto de la nota. */
+    fun writeAnswer(context: Context, exerciseId: String, challengeId: String, answer: Answer): Result<Unit> = runCatching {
         val tree = Settings(context).syncTreeUri?.let(Uri::parse)
             ?: error("Elige la carpeta de tu bóveda en Fondo → Sincronización.")
         if (!pe.aura.wallpaper.finance.FinanceVault.canWrite(context)) {
@@ -151,7 +154,7 @@ object MindVault {
         val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val existing = findAnswersNote(context, tree)
         val current = existing?.let { doc -> cr.openInputStream(doc)?.bufferedReader()?.use { it.readText() } }
-        val merged = AnswersNote.merge(current, challengeId, answer)
+        val merged = AnswersNote.merge(current, exerciseId, challengeId, answer)
         val doc = existing
             ?: DocumentsContract.createDocument(cr, root, "application/octet-stream", AnswersNote.DEFAULT_NAME)
             ?: error("No se pudo crear la nota de respuestas.")

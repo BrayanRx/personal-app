@@ -119,6 +119,11 @@ class Settings(context: Context) {
         get() = prefs.getStringSet(KEY_MIND_ANSWERED, emptySet()).orEmpty().toSet()
         set(v) = prefs.edit().putStringSet(KEY_MIND_ANSWERED, v).apply()
 
+    /** Carpeta "Mente" de la bóveda (solo lectura), para ver las notas completas de los retos. */
+    var mindTreeUri: String?
+        get() = prefs.getString(KEY_MIND_TREE, null)
+        set(v) = prefs.edit().putString(KEY_MIND_TREE, v).apply()
+
     var syncMindSig: String?
         get() = prefs.getString(KEY_SYNC_MIND_SIG, null)
         set(v) = prefs.edit().putString(KEY_SYNC_MIND_SIG, v).apply()
@@ -212,6 +217,7 @@ class Settings(context: Context) {
         const val KEY_MIND_WALLPAPER = "mind_wallpaper"
         const val KEY_MIND_ANSWERED = "mind_answered"
         const val KEY_MIND_VERSION = "mind_version"
+        const val KEY_MIND_TREE = "mind_tree"
 
         /** Claves de Finanzas: no afectan al dibujo del fondo. */
         const val FINANCE_PREFIX = "finance_"
