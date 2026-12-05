@@ -14,6 +14,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import pe.aura.wallpaper.R
@@ -133,5 +134,37 @@ class MindReceiver : BroadcastReceiver() {
             if (MindLogic.shouldRemind(ex, LocalDate.now(), customDays)) MindAlarms.notify(context, ex, index)
         }
         MindAlarms.reschedule(context)
+    }
+}
+
+/** Escribe en la nota "Mente — respuestas desde Aura" de la carpeta sincronizada (mismo permiso que Finanzas). */
+object MindVault {
+
+    /** Agrega o reemplaza la respuesta del reto [challengeId], conservando el resto de la nota. */
+    fun writeAnswer(context: Context, challengeId: String, answer: Answer): Result<Unit> = runCatching {
+        val tree = Settings(context).syncTreeUri?.let(Uri::parse)
+            ?: error("Elige la carpeta de tu bóveda en Fondo → Sincronización.")
+        if (!pe.aura.wallpaper.finance.FinanceVault.canWrite(context)) {
+            throw SecurityException("Aura solo tiene permiso de lectura en la carpeta: vuelve a elegirla en Fondo → Sincronización.")
+        }
+        val cr = context.contentResolver
+        val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        val existing = findAnswersNote(context, tree)
+        val current = existing?.let { doc -> cr.openInputStream(doc)?.bufferedReader()?.use { it.readText() } }
+        val merged = AnswersNote.merge(current, challengeId, answer)
+        val doc = existing
+            ?: DocumentsContract.createDocument(cr, root, "application/octet-stream", AnswersNote.DEFAULT_NAME)
+            ?: error("No se pudo crear la nota de respuestas.")
+        val out = cr.openOutputStream(doc, "wt") ?: error("No se pudo abrir la nota de respuestas.")
+        out.bufferedWriter().use { it.write(merged) }
+    }
+
+    private fun findAnswersNote(context: Context, tree: Uri): Uri? {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        val found = mutableListOf<Pair<String, String>>()
+        context.contentResolver.query(
+            children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null,
+        )?.use { c -> while (c.moveToNext()) if (AnswersNote.matches(c.getString(1) ?: "")) found += c.getString(1) to c.getString(0) }
+        return found.minByOrNull { it.first }?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it.second) }
     }
 }
