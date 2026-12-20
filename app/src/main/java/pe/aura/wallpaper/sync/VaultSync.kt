@@ -54,10 +54,13 @@ object VaultSync {
         val finance = SyncCore.runFinance(files, FinanceRepository(context), settings.syncFinanceSig, force)
         val mind = SyncCore.runMind(files, MindRepository(context), settings.syncMindSig, force)
         settings.syncMindSig = mind.sig
+        val priorities = SyncCore.runPriorities(files, pe.aura.wallpaper.priorities.PrioritiesRepository(context), settings.syncPrioritiesSig, force)
+        settings.syncPrioritiesSig = priorities.sig
+        if (priorities.changed) settings.bumpPrioritiesVersion()
         settings.syncAgendaSig = outcome.agendaSig
         settings.syncQuotesSig = outcome.quotesSig
         settings.syncFinanceSig = finance.sig
-        val errors = outcome.errors + listOfNotNull(finance.error, mind.error)
+        val errors = outcome.errors + listOfNotNull(finance.error, mind.error, priorities.error)
         if (mind.changed) {
             // Si la nota ya trae el reto respondido/evaluado, el marcado local deja de importar.
             settings.bumpMindVersion()

@@ -14,6 +14,7 @@ Las versiones están firmadas siempre con la misma clave, así que cada nueva se
 - **Modo estático solo para bloqueo**: genera la imagen (fondo + frase) y la fija con `WallpaperManager.FLAG_LOCK`; opcionalmente se regenera cada medianoche (WorkManager).
 - **Fondos** importados desde la galería (copiados dentro de Aura), rotan uno por día; se pueden reordenar, eliminar o fijar para hoy.
 - **Finanzas**: checklist del mes desde una nota de la bóveda, con disponible, resto, proyección de flujo hasta el próximo ingreso y un registro que vuelve a la bóveda.
+- **Prioridades**: hasta 5 compromisos con fecha (de una nota de la bóveda), con avance, estado (cumplida, a tiempo, en riesgo, vencida), botones +1/−1 y la siguiente acción; el avance vuelve a la bóveda en «Prioridades — registro».
 - **Sueño**: recordatorios para desconectar, dormir y despertar según tu agenda, registro de cada noche y gráfico semanal contra la meta de 7 h 45. Pausa la música al desconectar.
 - **Importar frases** desde archivo JSON o pegando desde el portapapeles; botón para copiar un prompt listo para Claude.
 - Estilos **Minimal** (centrado) y **Cristal** (tarjetas con desenfoque real).
@@ -306,6 +307,72 @@ Dos ejercicios con un reto del mismo id no se pisan. El formato plano de la v0.1
 
 - **Recordatorio** los `dias` a la `hora` del ejercicio, con la acción **Copiar prompt**; tocarlo abre la carpeta del ejercicio. No avisa en días con agenda propia (`customDays`) ni si ese día ya hay un reto con esa fecha.
 - **Fondo** (opcional, apagado por defecto): una línea con el siguiente paso ("Reto pendiente: …").
+
+## Prioridades (compromisos con fecha)
+
+Aura lee la primera nota de la carpeta sincronizada cuyo nombre contiene **«Prioridades — JSON»** y toma su primer bloque ```json (mismas reglas que finanzas y Mente: solo se procesa si cambió; un JSON inválido no toca la copia local y el error queda en el estado de la sincronización). La nota la escribe Claude; Aura solo la lee. Ejemplo (datos ficticios):
+
+```json
+{
+  "version": 1,
+  "actualizado": "2031-03-08",
+  "prioridades": [
+    {
+      "id": "huerto",
+      "titulo": "Entrevistas a jardineros",
+      "proyecto": "Huerto Vertical",
+      "inicio": "2031-03-01",
+      "fecha": "2031-03-31",
+      "meta": 15,
+      "unidad": "entrevistas",
+      "avance": 4,
+      "siguiente": "Llamar a Ana",
+      "principal": true
+    },
+    { "id": "cuento", "titulo": "Borrador del cuento", "fecha": "2031-04-05" }
+  ]
+}
+```
+
+- Obligatorios: `id`, `titulo`, `fecha` (AAAA-MM-DD). Los elementos sin ellos se ignoran y la pestaña lo avisa. Todo lo demás es opcional.
+- **Máximo 5.** Si hay más, quedan las 5 de fecha más cercana a hoy (primero las que vienen, luego las vencidas más recientes) y la pestaña avisa cuántas quedaron fuera.
+- `avance` es el avance a la fecha `actualizado`. **Avance mostrado = `avance` + movimientos registrados en la app DESPUÉS del día `actualizado`** (los del mismo día se asumen ya incluidos). Así, cuando Claude actualiza la nota con el avance nuevo y la fecha de hoy, nada se cuenta dos veces. Sin `actualizado`, cuentan todos los movimientos.
+- Estado: **Cumplida** si avance ≥ meta; **Vencida** si pasó la fecha sin cumplir; **A tiempo** si avance/meta ≥ fracción del plazo transcurrido entre `inicio` y `fecha` (sin `inicio`, a tiempo hasta la fecha); **En riesgo** si está por debajo. Sin `meta`: «Sin meta» hasta que vence.
+- Cada tarjeta: título, proyecto, fecha y días que faltan, barra de avance (con una marca en la fracción del plazo transcurrido), «4 de 15 entrevistas», la siguiente acción y botones **+1** (con nota corta opcional, p. ej. «Ana, Vivero Sur») y **−1**. Tocar la siguiente acción la marca como hecha: queda en el historial y la próxima la define la nota.
+- **Fondo** (opcional, apagado por defecto): la prioridad con `"principal": true` o, si no hay, la de fecha más cercana sin cumplir: `31-mar · entrevistas 5/15 · faltan 21 días`.
+
+### Nota «Prioridades — registro»
+
+Los movimientos se guardan en el teléfono y Aura escribe `Prioridades — registro.md` en la carpeta sincronizada (como «Finanzas — registro»: como máximo una vez por minuto tras cambios y al salir de la pestaña; requiere permiso de escritura). Al abrir la pestaña, Aura suma los movimientos de esa nota que no tenga localmente (p. ej. tras reinstalar). No la edites a mano:
+
+````markdown
+# Prioridades — registro
+
+_Escrito: 2031-03-10 09:30. Lo escribe Aura: no lo edites a mano; los compromisos viven en «Prioridades — JSON»._
+
+## Compromisos
+
+| id | Título | Avance | Meta | Estado | Fecha |
+|---|---|---:|---:|---|---|
+| huerto | Entrevistas a jardineros | 5 | 15 | A tiempo | 2031-03-31 |
+
+## Historial
+
+| Fecha y hora | id | Movimiento | Nota |
+|---|---|---|---|
+| 2031-03-10 08:10 | huerto | hecha | Llamar a Ana |
+| 2031-03-09 18:05 | huerto | +1 | Ana, Vivero Sur |
+
+## Datos (para Aura)
+
+```json
+{ "version": 1, "movimientos": [
+  { "id": "a1b2c3d4", "prioridad": "huerto", "at": "2031-03-09T18:05", "tipo": "+1", "nota": "Ana, Vivero Sur" },
+  { "id": "e5f6a7b8", "prioridad": "huerto", "at": "2031-03-10T08:10", "tipo": "hecha", "nota": "Llamar a Ana" } ] }
+```
+````
+
+`tipo` es `"+1"`, `"-1"` o `"hecha"` (la nota de `hecha` es el texto de la acción). Para que Claude actualice la nota de prioridades: sumar al `avance` los movimientos posteriores a `actualizado` y poner `actualizado` en la fecha de hoy.
 
 ## Fondos
 

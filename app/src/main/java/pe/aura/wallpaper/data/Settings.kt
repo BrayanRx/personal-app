@@ -138,6 +138,26 @@ class Settings(context: Context) {
         get() = prefs.getString(KEY_SYNC_MIND_SIG, null)
         set(v) = prefs.edit().putString(KEY_SYNC_MIND_SIG, v).apply()
 
+    // ---------- Prioridades ----------
+
+    var syncPrioritiesSig: String?
+        get() = prefs.getString(KEY_SYNC_PRIORITIES_SIG, null)
+        set(v) = prefs.edit().putString(KEY_SYNC_PRIORITIES_SIG, v).apply()
+
+    /** Línea de la prioridad principal en el fondo (apagada por defecto). */
+    var prioritiesOnWallpaper: Boolean
+        get() = prefs.getBoolean(KEY_PRIORITIES_WALLPAPER, false)
+        set(v) = prefs.edit().putBoolean(KEY_PRIORITIES_WALLPAPER, v).apply()
+
+    var prioritiesLedgerError: String?
+        get() = prefs.getString(KEY_PRIORITIES_LEDGER_ERROR, null)
+        set(v) = prefs.edit().putString(KEY_PRIORITIES_LEDGER_ERROR, v).apply()
+
+    /** Avisa a la pantalla y al fondo que cambiaron los compromisos o su avance. */
+    fun bumpPrioritiesVersion() {
+        prefs.edit().putLong(KEY_PRIORITIES_VERSION, prefs.getLong(KEY_PRIORITIES_VERSION, 0) + 1).apply()
+    }
+
     fun bumpMindVersion() {
         prefs.edit().putLong(KEY_MIND_VERSION, prefs.getLong(KEY_MIND_VERSION, 0) + 1).apply()
     }
@@ -177,13 +197,13 @@ class Settings(context: Context) {
 
     /** Fuerza que la próxima sincronización vuelva a leer las notas aunque no hayan cambiado. */
     fun resetSyncSignatures() {
-        prefs.edit().remove(KEY_SYNC_AGENDA_SIG).remove(KEY_SYNC_QUOTES_SIG).remove(KEY_SYNC_FINANCE_SIG).remove(KEY_SYNC_MIND_SIG).apply()
+        prefs.edit().remove(KEY_SYNC_AGENDA_SIG).remove(KEY_SYNC_QUOTES_SIG).remove(KEY_SYNC_FINANCE_SIG).remove(KEY_SYNC_MIND_SIG).remove(KEY_SYNC_PRIORITIES_SIG).apply()
     }
 
     fun clearSync() {
         prefs.edit().apply {
             listOf(
-                KEY_SYNC_TREE, KEY_SYNC_AGENDA_SIG, KEY_SYNC_QUOTES_SIG, KEY_SYNC_FINANCE_SIG, KEY_SYNC_MIND_SIG, KEY_SYNC_LAST_ATTEMPT,
+                KEY_SYNC_TREE, KEY_SYNC_AGENDA_SIG, KEY_SYNC_QUOTES_SIG, KEY_SYNC_FINANCE_SIG, KEY_SYNC_MIND_SIG, KEY_SYNC_PRIORITIES_SIG, KEY_SYNC_LAST_ATTEMPT,
                 KEY_SYNC_LAST_TIME, KEY_SYNC_ACTIVITY_COUNT, KEY_SYNC_QUOTE_COUNT, KEY_SYNC_ERROR,
             ).forEach { remove(it) }
         }.apply()
@@ -219,6 +239,13 @@ class Settings(context: Context) {
         const val KEY_SYNC_ERROR = "sync_error"
         const val KEY_SYNC_FINANCE_SIG = "sync_finance_sig"
         const val KEY_SYNC_MIND_SIG = "sync_mind_sig"
+        const val KEY_SYNC_PRIORITIES_SIG = "sync_priorities_sig"
+
+        /** Claves de Prioridades. */
+        const val PRIORITIES_PREFIX = "prio_"
+        const val KEY_PRIORITIES_WALLPAPER = "prio_wallpaper"
+        const val KEY_PRIORITIES_VERSION = "prio_version"
+        const val KEY_PRIORITIES_LEDGER_ERROR = "prio_ledger_error"
 
         /** Claves de Mente. */
         const val MIND_PREFIX = "mind_"
