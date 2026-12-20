@@ -185,8 +185,9 @@ private fun AuraApp(initialTab: Int, openExercise: androidx.compose.runtime.Muta
     var version by remember { mutableIntStateOf(0) }
     var syncVersion by remember { mutableIntStateOf(0) }
     var financeVersion by remember { mutableIntStateOf(0) }
-    var tab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
+    var tab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, 5)) }
     var mindVersion by remember { mutableIntStateOf(0) }
+    var prioritiesVersion by remember { mutableIntStateOf(0) }
     // Nivel abierto en Mente: sobrevive a rotar, a cambiar de pestaña y a volver a la app.
     var mindNavRaw by rememberSaveable { mutableStateOf(arrayListOf("root")) }
     val mindNav = pe.aura.wallpaper.mind.MindNav.decode(mindNavRaw)
@@ -211,6 +212,7 @@ private fun AuraApp(initialTab: Int, openExercise: androidx.compose.runtime.Muta
                 key?.startsWith(Settings.SYNC_PREFIX) == true -> syncVersion++
                 key?.startsWith(Settings.FINANCE_PREFIX) == true -> financeVersion++
                 key?.startsWith(Settings.MIND_PREFIX) == true || key == Settings.KEY_SYNC_MIND_SIG -> mindVersion++
+                key == Settings.KEY_PRIORITIES_VERSION -> prioritiesVersion++
             }
         }
         settings.prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -266,7 +268,7 @@ private fun AuraApp(initialTab: Int, openExercise: androidx.compose.runtime.Muta
             contentColor = Color.White,
             divider = {},
         ) {
-            listOf("Fondo", "Agenda", "Sueño", "Finanzas", "Mente").forEachIndexed { i, label ->
+            listOf("Fondo", "Agenda", "Sueño", "Finanzas", "Mente", "Prioridades").forEachIndexed { i, label ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label, style = body(), maxLines = 1) })
             }
         }
@@ -276,6 +278,7 @@ private fun AuraApp(initialTab: Int, openExercise: androidx.compose.runtime.Muta
             1 -> AgendaScreen(version, ::dataChanged)
             2 -> SleepScreen(settings, version)
             3 -> FinanceScreen(settings, version, financeVersion)
+            5 -> PrioritiesScreen(settings, version + prioritiesVersion)
             else -> MindScreen(settings, version + mindVersion, mindNav, { mindNavRaw = it.encode() }, refreshTick)
         }
         Spacer(Modifier.height(24.dp))

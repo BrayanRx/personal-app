@@ -51,6 +51,25 @@ object SyncCore {
         )
     }
 
+    const val PRIORITIES_MARKER = "Prioridades — JSON"
+
+    /** Nombre con "Prioridades" y "JSON" (tolera guion normal o largo); nunca la nota de registro. */
+    fun findPrioritiesNote(files: List<NoteFile>): NoteFile? =
+        files.filter {
+            val n = it.name.lowercase()
+            n.endsWith(".md") && n.contains("prioridades") && n.contains("json") && !n.contains("registro")
+        }.minByOrNull { it.name }
+
+    /** Nota de prioridades: mismas reglas que finanzas y Mente (opcional, solo si cambió, JSON inválido no toca nada). */
+    fun runPriorities(files: List<NoteFile>, repo: pe.aura.wallpaper.priorities.PrioritiesRepository, prevSig: String?, force: Boolean): FinanceOutcome {
+        val note = findPrioritiesNote(files) ?: return FinanceOutcome(false, prevSig, null, null)
+        if (!force && note.signature == prevSig) return FinanceOutcome(false, prevSig, null, null)
+        return runCatching { repo.replace(note.read()) }.fold(
+            onSuccess = { FinanceOutcome(true, note.signature, it, null) },
+            onFailure = { FinanceOutcome(false, prevSig, null, "Prioridades: ${describe(it)}") },
+        )
+    }
+
     data class FinanceOutcome(val changed: Boolean, val sig: String?, val lines: Int?, val error: String?)
 
     /**

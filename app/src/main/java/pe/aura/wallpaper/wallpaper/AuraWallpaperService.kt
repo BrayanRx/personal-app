@@ -101,6 +101,10 @@ class AuraWallpaperService : WallpaperService() {
                 if (k != Settings.KEY_MIND_VAULT && k != Settings.KEY_MIND_REMINDERS) requestDraw(force = true)
                 return
             }
+            if (k.startsWith(Settings.PRIORITIES_PREFIX)) {
+                if (k != Settings.KEY_PRIORITIES_LEDGER_ERROR) requestDraw(force = true)
+                return
+            }
             if (k.startsWith(Settings.FINANCE_PREFIX)) {
                 // Saldo de la billetera o plan nuevo: solo redibujar (sin recargar la imagen).
                 if (k.startsWith(Settings.WALLET_PREFIX) || k == Settings.KEY_FINANCE_PLAN_VERSION) requestDraw(force = true)
@@ -131,6 +135,7 @@ class AuraWallpaperService : WallpaperService() {
             val footer = listOfNotNull(
                 runCatching { WalletStore.wallpaperLine(this@AuraWallpaperService) }.getOrNull(),
                 runCatching { pe.aura.wallpaper.mind.MindActions.wallpaperLine(this@AuraWallpaperService) }.getOrNull(),
+                runCatching { pe.aura.wallpaper.priorities.PrioritiesStore.wallpaperLine(this@AuraWallpaperService) }.getOrNull(),
             ).joinToString("  ·  ").ifEmpty { null }
             val opts = RenderOptions(settings.showClock, settings.use24h, settings.style, settings.showAgenda, settings.showLastNight, footer)
             val holder = surfaceHolder
