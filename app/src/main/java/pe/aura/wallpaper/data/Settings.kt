@@ -95,6 +95,16 @@ class Settings(context: Context) {
         prefs.edit().putLong(KEY_FINANCE_PLAN_VERSION, prefs.getLong(KEY_FINANCE_PLAN_VERSION, 0) + 1).apply()
     }
 
+    /** Última escritura de la nota de caprichos (y error, si hubo). */
+    fun whimLedgerStatus(time: Long, error: String?) {
+        prefs.edit().putLong(KEY_WHIM_LEDGER_TIME, time).apply {
+            if (error == null) remove(KEY_WHIM_LEDGER_ERROR) else putString(KEY_WHIM_LEDGER_ERROR, error)
+        }.apply()
+    }
+
+    val whimLedgerTime: Long get() = prefs.getLong(KEY_WHIM_LEDGER_TIME, 0)
+    val whimLedgerError: String? get() = prefs.getString(KEY_WHIM_LEDGER_ERROR, null)
+
     val financeLedgerTime: Long get() = prefs.getLong(KEY_FINANCE_LEDGER_TIME, 0)
     val financeLedgerError: String? get() = prefs.getString(KEY_FINANCE_LEDGER_ERROR, null)
 
@@ -231,5 +241,7 @@ class Settings(context: Context) {
         const val KEY_WALLET_WALLPAPER = "finance_wallet_wallpaper"
         const val KEY_FINANCE_LEDGER_TIME = "finance_ledger_time"
         const val KEY_FINANCE_LEDGER_ERROR = "finance_ledger_error"
+        const val KEY_WHIM_LEDGER_TIME = "finance_whim_ledger_time"
+        const val KEY_WHIM_LEDGER_ERROR = "finance_whim_ledger_error"
     }
 }
