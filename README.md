@@ -169,6 +169,55 @@ Al ingresar el saldo (**Actualizar saldo**, teclado numérico):
 
 Ejemplo con los datos de arriba: miércoles 09:00 con S/ 100 → pendientes S/ 35, 5 días → **S/ 13** hoy; a las 15:00 → S/ 15. Si el saldo se quedó viejo (pasó la hora de algún necesario desde que lo ingresaste), se descuenta solo y se muestra con "~" y "actualiza tu saldo". No hay casillas ni historial: solo se guarda el último saldo y su hora, nunca en el registro. Las horas se editan en la nota. Opcional: la línea "Caprichos hoy: S/ 13" en el fondo animado (apagada por defecto).
 
+### Registro de caprichos: ¿valió la pena?
+
+Para encontrar el punto donde gastar más ya casi no sube el disfrute. En "Caprichos de hoy", **Registrar capricho** abre un formulario de menos de 15 segundos:
+
+- **monto** en S/ (obligatorio, mayor que 0) y **disfrute** 1–10 con un deslizador (obligatorio);
+- **categoría** (chips de la lista configurable; sin elegir cuenta como "Otro"), **con quién** (Solo, Amigos, Familia, Pareja, Otro), **¿lo recordaré en un mes?** (sí/no) y una **nota** de una línea, todo opcional;
+- fecha y hora automáticas (la fecha se puede cambiar). Desde la lista del mes se edita o borra cada registro.
+
+Si registras algo hoy y la billetera tiene saldo, Aura dice cuánto queda para caprichos hoy: el tope de "Caprichos de hoy" menos lo registrado hoy después de ingresar el saldo (no cambia el cálculo de la billetera).
+
+**¿Valió la pena?** (mes en curso): total, número de registros y disfrute promedio. Con **8 o más** registros además:
+- **disfrute por cada S/ 10** por categoría = disfrute promedio ÷ costo promedio × 10, de mayor a menor;
+- **curva por tramo de costo** (por defecto 0–40, 40–100, 100–250 y más de 250; cada tramo incluye su tope): disfrute promedio por tramo y la marca **"aquí se aplana"** en el primer tramo cuyo promedio sube menos de 1 punto frente al tramo anterior con datos;
+- % de registros que se recordarían en un mes y disfrute promedio **solo** vs. **acompañado**.
+
+Con menos de 8: "Faltan datos" en vez de conclusiones.
+
+Bloque **opcional** en «Finanzas del mes» (si falta o viene a medias, valores por defecto; con `"activo": false` se ocultan el botón y la tarjeta):
+
+```json
+{ "caprichosRegistro": { "activo": true,
+    "categorias": ["Comida", "Salida", "Cultura", "Paseo", "Compras", "Otro"],
+    "tramos": [40, 100, 250] } }
+```
+
+**Nota en la bóveda**: los registros se guardan en el celular y Aura escribe `Caprichos — registro AAAA-MM.md` en la carpeta sincronizada, con las mismas reglas que el registro de finanzas (como máximo una vez por minuto y al salir; sin permiso de escritura no escribe y avisa). Ejemplo **ficticio**:
+
+```markdown
+# Caprichos — registro 2030-03
+
+_Escrito: 9-mar 21:05. Lo escribe Aura: no lo edites a mano; registra o corrige en la app._
+
+## Registros
+| Fecha | Monto | Categoría | Disfrute | Con quién | ¿Recordaré? | Nota |
+|---|---:|---|---:|---|---|---|
+| 2030-03-09 19:30 | 25 | Comida | 7 | Amigos | sí | menú del día |
+
+## Disfrute por cada S/ 10
+| Categoría | Registros | Disfrute | Costo promedio | Por S/ 10 |
+
+## Curva por tramo de costo
+| Tramo (S/) | Registros | Disfrute promedio | |
+
+## Datos (para Aura)
+(bloque json con todos los registros del mes)
+```
+
+Al abrir Finanzas, si la nota del mes trae registros que no están en el celular (por ejemplo, tras reinstalar), se suman; los que borraste en la app no vuelven.
+
 **En la app**: casillas por semana, grupo (se marca solo cuando todo está pagado; tocarlo marca/desmarca todo) e ítem; mantener presionado → "Pagué otro monto" (el planificado aparece tachado); "N semanas sobre lo planeado" por bolsa; "+ Añadir" en Otros (S/ o US$, se guarda en la app y en el registro, no en la nota); ingresos plegables; "Sin plan para enero" con "Copiar diciembre" (respeta `hasta`, todo pendiente).
 
 **Registro hacia la bóveda**: Aura escribe `Finanzas — registro AAAA-MM.md` en la misma carpeta, con "Último cambio: … · escrito: …", una tabla (concepto, planificado, real, pagado el, cuenta), los ingresos y un bloque `json` con el estado completo. Se reescribe como máximo una vez por minuto tras cambios y al salir de la pantalla; **nunca** modifica «Finanzas del mes». Necesita permiso de **escritura** en la carpeta: si solo tiene lectura, la pantalla pide volver a elegirla. Si al abrir Finanzas el registro de la bóveda es más nuevo que el del celular, pregunta cuál conservar (sin fusión automática).

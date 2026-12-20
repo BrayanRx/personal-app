@@ -62,6 +62,10 @@ import pe.aura.wallpaper.finance.WalletConfig
 import pe.aura.wallpaper.finance.WalletLogic
 import pe.aura.wallpaper.finance.WalletStore
 import pe.aura.wallpaper.finance.WeekMode
+import pe.aura.wallpaper.finance.Whim
+import pe.aura.wallpaper.finance.WhimLogic
+import pe.aura.wallpaper.finance.WhimRepository
+import pe.aura.wallpaper.finance.WhimWriter
 import pe.aura.wallpaper.finance.FinanceAlarms
 import pe.aura.wallpaper.finance.FinanceLogic
 import pe.aura.wallpaper.finance.FinanceOps
@@ -97,6 +101,7 @@ fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
     var state by remember { mutableStateOf<FinanceState?>(null) }
     var vaultNewer by remember { mutableStateOf<FinanceState?>(null) }
     var ledgerVersion by remember { mutableIntStateOf(0) }
+    var whimTick by remember { mutableIntStateOf(0) }
 
     // Releer al sincronizar (version) y comparar con el registro de la bóveda.
     LaunchedEffect(version, financeVersion) {
@@ -108,10 +113,17 @@ fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
         }
         plan = p
         state = s
+        // Caprichos: si la nota del mes tiene registros que no están en el celular (p. ej. tras reinstalar), traerlos.
+        if (withContext(Dispatchers.IO) { runCatching { WhimWriter.importMonth(context, java.time.YearMonth.now()) }.getOrDefault(0) } > 0) whimTick++
         if (v != null && s != null && v.mes == s.mes && v.updatedAt > s.updatedAt + 1_000) vaultNewer = v
     }
     // Al salir de la pantalla: escribir el registro pendiente.
-    DisposableEffect(Unit) { onDispose { LedgerWriter.flush(context) } }
+    DisposableEffect(Unit) {
+        onDispose {
+            LedgerWriter.flush(context)
+            WhimWriter.flush(context)
+        }
+    }
 
     fun update(transform: (FinanceState) -> FinanceState) {
         val current = state ?: return
@@ -167,7 +179,7 @@ fun FinanceScreen(settings: Settings, version: Int, financeVersion: Int) {
     }
 
     // ---------- Caprichos de hoy (billetera semanal) ----------
-    p.wallet?.let { cfg -> WalletCard(settings, cfg, version) }
+    CaprichosArea(settings, p, version, financeVersion, whimTick) { whimTick++ }
 
     // ---------- Resumen ----------
     Section("Presupuesto $monthName") {
@@ -734,13 +746,74 @@ private fun ExtraIncomeDialog(
  * "Caprichos de hoy": cuánto se puede gastar hoy sin quedarse corto para los necesarios de la semana.
  * Se recalcula con la hora cada vez que se abre la pantalla. Solo se guarda el último saldo (sin historial).
  */
+/**
+ * Caprichos: "Caprichos de hoy" (billetera, si el plan la trae) con el botón «Registrar capricho» y
+ * la tarjeta "¿Valió la pena?". Con "caprichosRegistro.activo": false solo queda la billetera.
+ */
 @Composable
-private fun WalletCard(settings: Settings, cfg: WalletConfig, version: Int) {
+private fun CaprichosArea(settings: Settings, p: FinancePlan, version: Int, financeVersion: Int, whimTick: Int, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repo = remember { WhimRepository(context) }
+    val cfg = p.caprichos
+    val whims = remember(whimTick, version) { repo.all() }
+    val month = java.time.YearMonth.now()
+    var editing by remember { mutableStateOf<Whim?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    val register: (() -> Unit)? = if (cfg.activo) ({ creating = true }) else null
+
+    p.wallet?.let { WalletCard(settings, it, version, whims, register) }
+        ?: register?.let { r -> Section("Caprichos") { RegisterWhimButton(r) } }
+    if (cfg.activo) {
+        val summary = remember(whims, cfg, month) { WhimLogic.summary(whims, month, cfg) }
+        WorthItCard(summary, WhimLogic.ofMonth(whims, month), remember(financeVersion) { settings.whimLedgerError }) { editing = it }
+    }
+
+    if (creating || editing != null) {
+        val old = editing
+        WhimDialog(
+            cfg, old,
+            onDismiss = { creating = false; editing = null },
+            onSave = { w ->
+                creating = false; editing = null
+                scope.launch {
+                    withContext(Dispatchers.IO) { repo.upsert(w) }
+                    WhimWriter.request(context, *listOfNotNull(w.month(), old?.month()).distinct().toTypedArray())
+                    onChanged()
+                    // Mismo día y billetera con saldo: cuánto queda hoy para caprichos.
+                    if (w.fecha == LocalDate.now()) leftTodayLine(context, settings, withContext(Dispatchers.IO) { repo.all() })?.let { toast(context, it) }
+                }
+            },
+            onDelete = { w ->
+                creating = false; editing = null
+                scope.launch {
+                    withContext(Dispatchers.IO) { repo.delete(w.id) }
+                    WhimWriter.request(context, w.month())
+                    onChanged()
+                }
+            },
+        )
+    }
+}
+
+/** "Quedan S/ 12 para caprichos hoy" (o cuánto te pasaste); null si no hay billetera con saldo. */
+private fun leftTodayLine(context: android.content.Context, settings: Settings, whims: List<Whim>): String? {
+    val r = WalletStore.result(context) ?: return null
+    val (_, at) = settings.walletBalance() ?: return null
+    val now = java.time.LocalDateTime.now()
+    val enteredAt = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(at), java.time.ZoneId.systemDefault())
+    val left = WhimLogic.leftToday(r.caprichosHoy, whims, enteredAt, now)
+    return if (left >= 0) "Quedan ${Money.pen(left)} para caprichos hoy" else "Te pasaste ${Money.pen(-left)} del tope de hoy"
+}
+
+@Composable
+private fun WalletCard(settings: Settings, cfg: WalletConfig, version: Int, whims: List<Whim>, onRegister: (() -> Unit)?) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf(false) }
     var onWallpaper by remember { mutableStateOf(settings.walletOnWallpaper) }
     val r = remember(tick, version) { WalletStore.result(context) }
+    val left = remember(tick, version, whims) { if (r != null && whims.any { it.fecha == LocalDate.now() }) leftTodayLine(context, settings, whims) else null }
 
     Section("Caprichos de hoy") {
         if (r == null) {
@@ -768,8 +841,13 @@ private fun WalletCard(settings: Settings, cfg: WalletConfig, version: Int) {
                 style = body().copy(fontSize = 13.sp), color = Dim,
             )
         }
-        Button(onClick = { editing = true }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-            Text("Actualizar saldo", style = body())
+        left?.let { Text("Con lo registrado hoy: ${it.replaceFirstChar(Char::lowercase)}", style = body().copy(fontSize = 13.sp), color = Accent) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            onRegister?.let { RegisterWhimButton(it) }
+            Button(
+                onClick = { editing = true },
+                colors = if (onRegister != null) subtleButton() else ButtonDefaults.buttonColors(containerColor = Accent),
+            ) { Text("Actualizar saldo", style = body()) }
         }
         ToggleRow("Mostrar «Caprichos hoy» en el fondo", onWallpaper) {
             onWallpaper = it
