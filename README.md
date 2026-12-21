@@ -329,7 +329,15 @@ Aura lee la primera nota de la carpeta sincronizada cuyo nombre contiene **«Pri
       "siguiente": "Llamar a Ana",
       "principal": true
     },
-    { "id": "cuento", "titulo": "Borrador del cuento", "fecha": "2031-04-05" }
+    { "id": "cuento", "titulo": "Borrador del cuento", "fecha": "2031-04-05" },
+    {
+      "id": "lanzamiento", "titulo": "Publicar la versión beta", "fecha": "2031-04-10", "meta": 1, "unidad": "hecho",
+      "detalle": [
+        { "texto": "Cerrar el formulario de alta", "hecho": true },
+        { "texto": "Probar con 3 usuarios", "hecho": false },
+        "Escribir la nota de lanzamiento"
+      ]
+    }
   ]
 }
 ```
@@ -339,6 +347,8 @@ Aura lee la primera nota de la carpeta sincronizada cuyo nombre contiene **«Pri
 - `avance` es el avance a la fecha `actualizado`. **Avance mostrado = `avance` + movimientos registrados en la app DESPUÉS del día `actualizado`** (los del mismo día se asumen ya incluidos). Así, cuando Claude actualiza la nota con el avance nuevo y la fecha de hoy, nada se cuenta dos veces. Sin `actualizado`, cuentan todos los movimientos.
 - Estado: **Cumplida** si avance ≥ meta; **Vencida** si pasó la fecha sin cumplir; **A tiempo** si avance/meta ≥ fracción del plazo transcurrido entre `inicio` y `fecha` (sin `inicio`, a tiempo hasta la fecha); **En riesgo** si está por debajo. Sin `meta`: «Sin meta» hasta que vence.
 - Cada tarjeta: título, proyecto, fecha y días que faltan, barra de avance (con una marca en la fracción del plazo transcurrido), «4 de 15 entrevistas», la siguiente acción y botones **+1** (con nota corta opcional, p. ej. «Ana, Vivero Sur») y **−1**. Tocar la siguiente acción la marca como hecha: queda en el historial y la próxima la define la nota.
+- **`detalle`** (opcional): desglose de pasos. Cada paso es un texto o `{ "texto": "…", "hecho": true|false }`; ausente o vacío, no se muestra nada. Cada paso se identifica por su **texto normalizado** (sin mayúsculas, tildes, espacios repetidos ni punto final), no por su posición: reordenar la lista no cambia cuáles están hechos; cambiar el texto sí crea un paso nuevo. Los pasos repetidos (mismo texto normalizado) se ignoran.
+- En la tarjeta, bajo la barra: «Pasos: 2 de 5» y un botón para desplegar el desglose (plegado por defecto; se recuerda por tarjeta mientras la app está abierta). Desplegado: casillas, con los hechos tachados y al final. Tocar una casilla registra un movimiento `paso`. Un paso está hecho si el JSON trae `"hecho": true` **o** si un movimiento `paso` posterior a `actualizado` lo marca; el último movimiento manda sobre el JSON (también para desmarcar). Los pasos no cambian el avance numérico (+1/−1).
 - **Fondo** (opcional, apagado por defecto): la prioridad con `"principal": true` o, si no hay, la de fecha más cercana sin cumplir: `31-mar · entrevistas 5/15 · faltan 21 días`.
 
 ### Nota «Prioridades — registro»
@@ -355,24 +365,34 @@ _Escrito: 2031-03-10 09:30. Lo escribe Aura: no lo edites a mano; los compromiso
 | id | Título | Avance | Meta | Estado | Fecha |
 |---|---|---:|---:|---|---|
 | huerto | Entrevistas a jardineros | 5 | 15 | A tiempo | 2031-03-31 |
+| lanzamiento | Publicar la versión beta | 0 | 1 | A tiempo | 2031-04-10 |
+
+## Pasos
+
+- **Publicar la versión beta** (lanzamiento): 2 de 3
+    - [x] Cerrar el formulario de alta
+    - [x] Probar con 3 usuarios
+    - [ ] Escribir la nota de lanzamiento
 
 ## Historial
 
-| Fecha y hora | id | Movimiento | Nota |
-|---|---|---|---|
-| 2031-03-10 08:10 | huerto | hecha | Llamar a Ana |
-| 2031-03-09 18:05 | huerto | +1 | Ana, Vivero Sur |
+| Fecha y hora | id | Movimiento | Nota | Paso |
+|---|---|---|---|---|
+| 2031-03-10 09:00 | lanzamiento | paso | Probar con 3 usuarios | hecho |
+| 2031-03-10 08:10 | huerto | hecha | Llamar a Ana |  |
+| 2031-03-09 18:05 | huerto | +1 | Ana, Vivero Sur |  |
 
 ## Datos (para Aura)
 
 ```json
 { "version": 1, "movimientos": [
   { "id": "a1b2c3d4", "prioridad": "huerto", "at": "2031-03-09T18:05", "tipo": "+1", "nota": "Ana, Vivero Sur" },
-  { "id": "e5f6a7b8", "prioridad": "huerto", "at": "2031-03-10T08:10", "tipo": "hecha", "nota": "Llamar a Ana" } ] }
+  { "id": "e5f6a7b8", "prioridad": "huerto", "at": "2031-03-10T08:10", "tipo": "hecha", "nota": "Llamar a Ana" },
+  { "id": "c9d0e1f2", "prioridad": "lanzamiento", "at": "2031-03-10T09:00", "tipo": "paso", "nota": "Probar con 3 usuarios", "hecho": true } ] }
 ```
 ````
 
-`tipo` es `"+1"`, `"-1"` o `"hecha"` (la nota de `hecha` es el texto de la acción). Para que Claude actualice la nota de prioridades: sumar al `avance` los movimientos posteriores a `actualizado` y poner `actualizado` en la fecha de hoy.
+`tipo` es `"+1"`, `"-1"`, `"hecha"` (la nota es el texto de la acción) o `"paso"` (la nota es el texto del paso y `hecho` su nuevo estado). La sección «Pasos» solo aparece si algún compromiso trae `detalle`. Para que Claude actualice los pasos: copiar a `"hecho"` el estado de la sección «Pasos» y poner `actualizado` en la fecha de hoy. Para que Claude actualice la nota de prioridades: sumar al `avance` los movimientos posteriores a `actualizado` y poner `actualizado` en la fecha de hoy.
 
 ## Fondos
 

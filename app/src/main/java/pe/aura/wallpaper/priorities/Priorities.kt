@@ -8,6 +8,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.text.Normalizer
 import java.util.UUID
 
 /** Un compromiso con fecha (de la nota "Prioridades — JSON"; la escribe Claude, Aura solo la lee). */
@@ -23,7 +24,24 @@ data class Priority(
     val avance: Double = 0.0,
     val siguiente: String? = null,
     val principal: Boolean = false,
+    /** Desglose de pasos ("detalle"); vacío = no se muestra. */
+    val detalle: List<Step> = emptyList(),
 )
+
+/** Un paso del desglose. Se identifica por su texto normalizado ([key]), no por su posición. */
+data class Step(val texto: String, val hecho: Boolean = false) {
+    val key: String get() = key(texto)
+
+    companion object {
+        private val SPACES = Regex("\\s+")
+        private val MARKS = Regex("\\p{M}+")
+
+        /** Minúsculas, sin tildes, espacios colapsados y sin punto final: "  Probar con 3 Usuarios. " = "probar con 3 usuarios". */
+        fun key(texto: String): String =
+            Normalizer.normalize(texto, Normalizer.Form.NFD).replace(MARKS, "").lowercase()
+                .replace(SPACES, " ").trim().trimEnd('.', '…', ';').trim()
+    }
+}
 
 /** Contenido de la nota. [prioridades] trae como máximo [MAX]; [omitidas] cuenta las que quedaron fuera. */
 data class PrioritiesData(
@@ -71,12 +89,28 @@ data class PrioritiesData(
                 unidad = o.str("unidad", "unit"),
                 avance = o.num("avance", "progress") ?: 0.0,
                 siguiente = o.str("siguiente", "next"),
-                principal = when (val p = o.opt("principal") ?: o.opt("main")) {
-                    is Boolean -> p
-                    is String -> p.trim().lowercase() in setOf("true", "sí", "si", "yes")
-                    else -> false
-                },
+                principal = bool(o.opt("principal") ?: o.opt("main")),
+                detalle = steps(o.optJSONArray("detalle") ?: o.optJSONArray("pasos") ?: o.optJSONArray("steps")),
             )
+        }
+
+        private fun bool(v: Any?): Boolean = when (v) {
+            is Boolean -> v
+            is String -> v.trim().lowercase() in setOf("true", "sí", "si", "yes")
+            else -> false
+        }
+
+        /** Pasos como texto o como { "texto", "hecho" }. Se ignoran los vacíos y los repetidos (mismo texto normalizado). */
+        private fun steps(arr: JSONArray?): List<Step> {
+            if (arr == null) return emptyList()
+            val out = (0 until arr.length()).mapNotNull { i ->
+                when (val v = arr.opt(i)) {
+                    is String -> v.trim().takeIf { it.isNotEmpty() }?.let { Step(it) }
+                    is JSONObject -> v.str("texto", "text", "paso")?.let { Step(it, bool(v.opt("hecho") ?: v.opt("done"))) }
+                    else -> null
+                }
+            }
+            return out.filter { it.key.isNotEmpty() }.distinctBy { it.key }
         }
 
         private fun date(s: String): LocalDate? = runCatching { LocalDate.parse(s.trim().take(10)) }.getOrNull()
@@ -95,35 +129,48 @@ data class PrioritiesData(
     }
 }
 
-enum class MoveKind { SUMA, RESTA, HECHA }
+enum class MoveKind { SUMA, RESTA, HECHA, PASO }
 
-/** Un movimiento registrado en la app: +1, −1 o "siguiente acción hecha". */
+/**
+ * Un movimiento registrado en la app: +1, −1, "siguiente acción hecha" o "paso" (marca o desmarca un paso del
+ * desglose: [nota] = texto del paso, [hecho] = nuevo estado).
+ */
 data class Move(
     val id: String,
     val prioridad: String,
     val at: LocalDateTime,
     val kind: MoveKind,
     val nota: String? = null,
+    val hecho: Boolean? = null,
 ) {
-    val delta: Int get() = when (kind) { MoveKind.SUMA -> 1; MoveKind.RESTA -> -1; MoveKind.HECHA -> 0 }
+    val delta: Int get() = when (kind) { MoveKind.SUMA -> 1; MoveKind.RESTA -> -1; else -> 0 }
 
-    val label: String get() = when (kind) { MoveKind.SUMA -> "+1"; MoveKind.RESTA -> "−1"; MoveKind.HECHA -> "hecha" }
+    val label: String get() = when (kind) { MoveKind.SUMA -> "+1"; MoveKind.RESTA -> "−1"; MoveKind.HECHA -> "hecha"; MoveKind.PASO -> "paso" }
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("prioridad", prioridad); put("at", at.toString())
-        put("tipo", when (kind) { MoveKind.SUMA -> "+1"; MoveKind.RESTA -> "-1"; MoveKind.HECHA -> "hecha" })
+        put("tipo", when (kind) { MoveKind.SUMA -> "+1"; MoveKind.RESTA -> "-1"; MoveKind.HECHA -> "hecha"; MoveKind.PASO -> "paso" })
         nota?.let { put("nota", it) }
+        hecho?.let { put("hecho", it) }
     }
 
     companion object {
-        fun new(prioridad: String, kind: MoveKind, at: LocalDateTime, nota: String? = null) =
-            Move(UUID.randomUUID().toString().take(8), prioridad, at.withNano(0), kind, nota?.trim()?.replace('\n', ' ')?.ifEmpty { null })
+        fun new(prioridad: String, kind: MoveKind, at: LocalDateTime, nota: String? = null, hecho: Boolean? = null) =
+            Move(UUID.randomUUID().toString().take(8), prioridad, at.withNano(0), kind, nota?.trim()?.replace('\n', ' ')?.ifEmpty { null }, hecho)
+
+        /** Marca ([hecho] = true) o desmarca un paso. */
+        fun step(prioridad: String, texto: String, hecho: Boolean, at: LocalDateTime) = new(prioridad, MoveKind.PASO, at, texto, hecho)
 
         fun parse(o: JSONObject): Move? = runCatching {
-            val kind = when (o.optString("tipo")) { "+1" -> MoveKind.SUMA; "-1", "−1" -> MoveKind.RESTA; "hecha" -> MoveKind.HECHA; else -> return null }
+            val kind = when (o.optString("tipo")) {
+                "+1" -> MoveKind.SUMA; "-1", "−1" -> MoveKind.RESTA; "hecha" -> MoveKind.HECHA; "paso" -> MoveKind.PASO
+                else -> return null
+            }
+            val nota = o.optString("nota", "").ifEmpty { null }
+            if (kind == MoveKind.PASO && (nota == null || o.opt("hecho") !is Boolean)) return null
             Move(
                 o.getString("id"), o.getString("prioridad"), LocalDateTime.parse(o.getString("at")), kind,
-                o.optString("nota", "").ifEmpty { null },
+                nota, if (kind == MoveKind.PASO) o.getBoolean("hecho") else null,
             )
         }.getOrNull()
     }
@@ -140,9 +187,16 @@ data class PriorityView(
     val daysLeft: Long,
     /** Fracción del plazo transcurrida (0–1) o null sin inicio. */
     val elapsed: Double?,
+    /** Pasos del desglose con su estado combinado (JSON + registro), en el orden de la nota. */
+    val pasos: List<StepView> = emptyList(),
     /** La "siguiente" acción ya se marcó como hecha (por su texto, sin importar "actualizado"; hasta que la nota traiga otra). */
     val nextDone: Boolean,
-)
+) {
+    val pasosHechos: Int get() = pasos.count { it.hecho }
+}
+
+/** Un paso con su estado combinado: el último movimiento posterior a "actualizado" manda sobre el JSON. */
+data class StepView(val texto: String, val hecho: Boolean, val key: String = Step.key(texto))
 
 /** Lógica pura de Prioridades. */
 object PrioritiesLogic {
@@ -181,8 +235,23 @@ object PrioritiesLogic {
     fun view(p: Priority, moves: List<Move>, actualizado: LocalDate?, today: LocalDate): PriorityView {
         val a = avance(p, moves, actualizado)
         val done = p.siguiente != null && moves.any { it.prioridad == p.id && it.kind == MoveKind.HECHA && it.nota == p.siguiente }
-        return PriorityView(p, a, status(p, a, today), ChronoUnit.DAYS.between(today, p.fecha), elapsed(p, today), done)
+        return PriorityView(p, a, status(p, a, today), ChronoUnit.DAYS.between(today, p.fecha), elapsed(p, today), steps(p, moves, actualizado), done)
     }
+
+    /**
+     * Estado de cada paso: el JSON ("hecho") salvo que haya movimientos "paso" posteriores a [actualizado] con el
+     * mismo texto normalizado; manda el último (por fecha y hora). No cambia el avance numérico.
+     */
+    fun steps(p: Priority, moves: List<Move>, actualizado: LocalDate?): List<StepView> {
+        val last = counted(moves, actualizado)
+            .filter { it.prioridad == p.id && it.kind == MoveKind.PASO && it.nota != null && it.hecho != null }
+            .withIndex().sortedWith(compareBy({ it.value.at }, { it.index })).map { it.value }
+            .associate { Step.key(it.nota!!) to it.hecho!! }
+        return p.detalle.map { StepView(it.texto, last[it.key] ?: it.hecho, it.key) }
+    }
+
+    /** Para mostrar: pendientes en su orden y los hechos al final. */
+    fun stepsForDisplay(steps: List<StepView>): List<StepView> = steps.filter { !it.hecho } + steps.filter { it.hecho }
 
     fun views(data: PrioritiesData, moves: List<Move>, today: LocalDate): List<PriorityView> =
         data.prioridades.sortedWith(compareBy({ it.fecha }, { it.id })).map { view(it, moves, data.actualizado, today) }
@@ -246,13 +315,24 @@ object PrioritiesLedger {
                     "${PrioritiesLogic.statusLabel(v.status)} | ${v.p.fecha} |",
             )
         }
+        val withSteps = data?.let { d -> PrioritiesLogic.views(d, moves, today).filter { it.pasos.isNotEmpty() } }.orEmpty()
+        if (withSteps.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("## Pasos")
+            sb.appendLine()
+            withSteps.forEach { v ->
+                sb.appendLine("- **${v.p.titulo}** (${v.p.id}): ${v.pasosHechos} de ${v.pasos.size}")
+                v.pasos.forEach { st -> sb.appendLine("    - [${if (st.hecho) "x" else " "}] ${st.texto.replace('\n', ' ')}") }
+            }
+        }
         sb.appendLine()
         sb.appendLine("## Historial")
         sb.appendLine()
-        sb.appendLine("| Fecha y hora | id | Movimiento | Nota |")
-        sb.appendLine("|---|---|---|---|")
+        sb.appendLine("| Fecha y hora | id | Movimiento | Nota | Paso |")
+        sb.appendLine("|---|---|---|---|---|")
         moves.sortedWith(compareByDescending<Move> { it.at }.thenBy { it.id }).forEach { m ->
-            sb.appendLine("| ${m.at.format(STAMP)} | ${cell(m.prioridad)} | ${m.label} | ${cell(m.nota ?: "")} |")
+            val paso = when (m.hecho) { true -> "hecho"; false -> "no hecho"; null -> "" }
+            sb.appendLine("| ${m.at.format(STAMP)} | ${cell(m.prioridad)} | ${m.label} | ${cell(m.nota ?: "")} | $paso |")
         }
         sb.appendLine()
         sb.appendLine("## Datos (para Aura)")

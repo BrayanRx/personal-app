@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,6 +23,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -42,11 +46,17 @@ import pe.aura.wallpaper.priorities.PrioritiesLogic
 import pe.aura.wallpaper.priorities.PrioritiesRepository
 import pe.aura.wallpaper.priorities.PrioritiesWriter
 import pe.aura.wallpaper.priorities.PriorityView
+import pe.aura.wallpaper.priorities.StepView
 import pe.aura.wallpaper.priorities.Status
 import java.time.LocalDate
 import java.time.LocalDateTime
 
 private val PDim = Color.White.copy(alpha = 0.5f)
+
+/** Desgloses abiertos por id de compromiso: se recuerdan mientras la app esté abierta (plegados por defecto). */
+private object StepsExpanded {
+    val open = mutableStateMapOf<String, Boolean>()
+}
 
 private fun statusColor(s: Status) = when (s) {
     Status.CUMPLIDA -> Color(0xFF8FD6A0)
@@ -76,12 +86,14 @@ internal fun PrioritiesScreen(settings: Settings, version: Int) {
     val data: PrioritiesData? = remember(version, tick) { repo.data(today) }
     val views = remember(version, tick) { data?.let { PrioritiesLogic.views(it, repo.moves(), today) } ?: emptyList() }
 
-    fun record(v: PriorityView, kind: MoveKind, nota: String? = null) {
-        repo.add(Move.new(v.p.id, kind, LocalDateTime.now(), nota))
+    fun save(m: Move) {
+        repo.add(m)
         settings.bumpPrioritiesVersion()
         PrioritiesWriter.request(context)
         tick++
     }
+
+    fun record(v: PriorityView, kind: MoveKind, nota: String? = null) = save(Move.new(v.p.id, kind, LocalDateTime.now(), nota))
 
     if (data == null) {
         Section("Prioridades") {
@@ -109,7 +121,15 @@ internal fun PrioritiesScreen(settings: Settings, version: Int) {
     }
 
     if (views.isEmpty()) Section("Prioridades") { Hint("La nota no trae compromisos válidos.") }
-    views.forEach { v -> PriorityCard(v, onPlus = { adding = v }, onMinus = { record(v, MoveKind.RESTA) }, onNext = { finishing = v }) }
+    views.forEach { v ->
+        PriorityCard(
+            v,
+            onPlus = { adding = v },
+            onMinus = { record(v, MoveKind.RESTA) },
+            onNext = { finishing = v },
+            onStep = { st, hecho -> save(Move.step(v.p.id, st.texto, hecho, LocalDateTime.now())) },
+        )
+    }
 
     Section("Fondo") {
         ToggleRow("Mostrar la prioridad principal en el fondo", onWallpaper) {
@@ -147,7 +167,7 @@ internal fun PrioritiesScreen(settings: Settings, version: Int) {
 }
 
 @Composable
-private fun PriorityCard(v: PriorityView, onPlus: () -> Unit, onMinus: () -> Unit, onNext: () -> Unit) {
+private fun PriorityCard(v: PriorityView, onPlus: () -> Unit, onMinus: () -> Unit, onNext: () -> Unit, onStep: (StepView, Boolean) -> Unit) {
     val color = statusColor(v.status)
     Section(v.p.proyecto ?: "Compromiso") {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -165,6 +185,7 @@ private fun PriorityCard(v: PriorityView, onPlus: () -> Unit, onMinus: () -> Uni
             ProgressBar((v.avance / meta).toFloat().coerceIn(0f, 1f), v.elapsed?.toFloat(), color)
         }
         Text(PrioritiesLogic.progressText(v), style = body(), color = Color.White)
+        if (v.pasos.isNotEmpty()) StepsBlock(v, onStep)
         v.p.siguiente?.let { next ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !v.nextDone, onClick = onNext)
@@ -218,4 +239,37 @@ private fun NoteDialog(title: String, hint: String, confirm: String, onDismiss: 
         confirmButton = { TextButton(onClick = { onConfirm(text.trim().ifEmpty { null }) }) { Text(confirm, color = Accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.White.copy(alpha = 0.7f)) } },
     )
+}
+
+/** "Pasos: 2 de 5" con un botón para desplegar el desglose; pendientes primero, hechos tachados al final. */
+@Composable
+private fun StepsBlock(v: PriorityView, onStep: (StepView, Boolean) -> Unit) {
+    val open = StepsExpanded.open[v.p.id] == true
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { StepsExpanded.open[v.p.id] = !open }.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Pasos: ${v.pasosHechos} de ${v.pasos.size}", style = body().copy(fontSize = 14.sp), color = Color.White, modifier = Modifier.weight(1f))
+        Text(if (open) "Ocultar ▴" else "Ver ▾", style = body().copy(fontSize = 14.sp), color = Accent)
+    }
+    if (!open) return
+    Column {
+        PrioritiesLogic.stepsForDisplay(v.pasos).forEach { st ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onStep(st, !st.hecho) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = st.hecho,
+                    onCheckedChange = { onStep(st, it) },
+                    colors = CheckboxDefaults.colors(checkedColor = Accent, uncheckedColor = PDim, checkmarkColor = Color.Black),
+                )
+                Text(
+                    st.texto,
+                    style = body().copy(fontSize = 14.sp, textDecoration = if (st.hecho) TextDecoration.LineThrough else null),
+                    color = if (st.hecho) PDim else Color.White,
+                )
+            }
+        }
+    }
 }
