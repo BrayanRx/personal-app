@@ -144,8 +144,8 @@ class PrioritiesTest {
         val md = PrioritiesLedger.markdown(data, moves, today, LocalDateTime.of(2031, 3, 10, 9, 30))
         assertTrue(md.contains("Lo escribe Aura: no lo edites a mano"))
         assertTrue(md.contains("| huerto | Entrevistas a jardineros | 4 | 15 | En riesgo | 2031-03-31 |"))
-        assertTrue(md.contains("| 2031-03-09 18:05 | huerto | +1 | Ana, Vivero Sur |"))
-        assertTrue(md.contains("| 2031-03-10 08:00 | huerto | −1 |  |"))
+        assertTrue(md.contains("| 2031-03-09 18:05 | huerto | +1 | Ana, Vivero Sur |  |"))
+        assertTrue(md.contains("| 2031-03-10 08:00 | huerto | −1 |  |  |"))
         assertEquals(moves.sortedBy { it.at }, PrioritiesLedger.parse(md))
         assertEquals(emptyList<Move>(), PrioritiesLedger.parse("nota sin datos"))
     }
