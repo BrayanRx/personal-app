@@ -28,8 +28,18 @@ data class Priority(
     val detalle: List<Step> = emptyList(),
 )
 
-/** Un paso del desglose. Se identifica por su texto normalizado ([key]), no por su posición. */
-data class Step(val texto: String, val hecho: Boolean = false) {
+/**
+ * Un paso del desglose. Se identifica por su texto normalizado ([key]), no por su posición: cambiar [descripcion],
+ * [asunto] o [mensaje] no cambia si está hecho. Esos tres campos son privados: nunca van al registro ni al fondo.
+ */
+data class Step(
+    val texto: String,
+    val hecho: Boolean = false,
+    val descripcion: String? = null,
+    val asunto: String? = null,
+    /** Mensaje listo para copiar o compartir; conserva los saltos de línea. */
+    val mensaje: String? = null,
+) {
     val key: String get() = key(texto)
 
     companion object {
@@ -106,7 +116,14 @@ data class PrioritiesData(
             val out = (0 until arr.length()).mapNotNull { i ->
                 when (val v = arr.opt(i)) {
                     is String -> v.trim().takeIf { it.isNotEmpty() }?.let { Step(it) }
-                    is JSONObject -> v.str("texto", "text", "paso")?.let { Step(it, bool(v.opt("hecho") ?: v.opt("done"))) }
+                    is JSONObject -> v.str("texto", "text", "paso")?.let {
+                        Step(
+                            it, bool(v.opt("hecho") ?: v.opt("done")),
+                            descripcion = v.block("descripcion", "descripción", "description"),
+                            asunto = v.block("asunto", "subject")?.replace(Regex("\\s*\\n\\s*"), " "),
+                            mensaje = v.block("mensaje", "message"),
+                        )
+                    }
                     else -> null
                 }
             }
@@ -117,6 +134,11 @@ data class PrioritiesData(
 
         private fun JSONObject.str(vararg keys: String): String? = keys.firstNotNullOfOrNull { k ->
             if (has(k) && !isNull(k)) optString(k, "").trim().takeIf { it.isNotEmpty() } else null
+        }
+
+        /** Texto de varias líneas: conserva los saltos internos (normaliza \r\n) y quita espacios al inicio y al final. */
+        private fun JSONObject.block(vararg keys: String): String? = keys.firstNotNullOfOrNull { k ->
+            if (has(k) && !isNull(k)) (opt(k) as? String)?.replace("\r\n", "\n")?.replace('\r', '\n')?.trim()?.takeIf { it.isNotEmpty() } else null
         }
 
         private fun JSONObject.num(vararg keys: String): Double? = keys.firstNotNullOfOrNull { k ->
@@ -196,7 +218,17 @@ data class PriorityView(
 }
 
 /** Un paso con su estado combinado: el último movimiento posterior a "actualizado" manda sobre el JSON. */
-data class StepView(val texto: String, val hecho: Boolean, val key: String = Step.key(texto))
+data class StepView(
+    val texto: String,
+    val hecho: Boolean,
+    val key: String = Step.key(texto),
+    val descripcion: String? = null,
+    val asunto: String? = null,
+    val mensaje: String? = null,
+) {
+    /** Trae algo que desplegar (descripción, asunto o mensaje). */
+    val hasExtra: Boolean get() = descripcion != null || asunto != null || mensaje != null
+}
 
 /** Lógica pura de Prioridades. */
 object PrioritiesLogic {
@@ -247,8 +279,19 @@ object PrioritiesLogic {
             .filter { it.prioridad == p.id && it.kind == MoveKind.PASO && it.nota != null && it.hecho != null }
             .withIndex().sortedWith(compareBy({ it.value.at }, { it.index })).map { it.value }
             .associate { Step.key(it.nota!!) to it.hecho!! }
-        return p.detalle.map { StepView(it.texto, last[it.key] ?: it.hecho, it.key) }
+        return p.detalle.map { StepView(it.texto, last[it.key] ?: it.hecho, it.key, it.descripcion, it.asunto, it.mensaje) }
     }
+
+    private val PLACEHOLDER = Regex("\\[[^\\[\\]\\n]*\\S[^\\[\\]\\n]*\\]")
+
+    /** Huecos por completar del mensaje: el texto entre corchetes ("[día]"). Los corchetes vacíos no cuentan. */
+    fun placeholders(mensaje: String?): List<String> =
+        mensaje?.let { m -> PLACEHOLDER.findAll(m).map { it.value }.toList() }.orEmpty()
+
+    fun hasPlaceholders(mensaje: String?): Boolean = placeholders(mensaje).isNotEmpty()
+
+    /** El primer paso pendiente (en el orden de la nota) que trae mensaje; se muestra en la tarjeta principal. */
+    fun firstPendingWithMessage(v: PriorityView): StepView? = v.pasos.firstOrNull { !it.hecho && it.mensaje != null }
 
     /** Para mostrar: pendientes en su orden y los hechos al final. */
     fun stepsForDisplay(steps: List<StepView>): List<StepView> = steps.filter { !it.hecho } + steps.filter { it.hecho }

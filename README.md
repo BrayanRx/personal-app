@@ -335,7 +335,13 @@ Aura lee la primera nota de la carpeta sincronizada cuyo nombre contiene **«Pri
       "detalle": [
         { "texto": "Cerrar el formulario de alta", "hecho": true },
         { "texto": "Probar con 3 usuarios", "hecho": false },
-        "Escribir la nota de lanzamiento"
+        "Escribir la nota de lanzamiento",
+        {
+          "texto": "Escribir a Ana Ficticia", "hecho": false,
+          "descripcion": "Por WhatsApp, antes del viernes.",
+          "asunto": "Consulta breve",
+          "mensaje": "Hola, Ana.\n\n¿Tienes 15 minutos el [día]?"
+        }
       ]
     }
   ]
@@ -349,6 +355,11 @@ Aura lee la primera nota de la carpeta sincronizada cuyo nombre contiene **«Pri
 - Cada tarjeta: título, proyecto, fecha y días que faltan, barra de avance (con una marca en la fracción del plazo transcurrido), «4 de 15 entrevistas», la siguiente acción y botones **+1** (con nota corta opcional, p. ej. «Ana, Vivero Sur») y **−1**. Tocar la siguiente acción la marca como hecha: queda en el historial y la próxima la define la nota.
 - **`detalle`** (opcional): desglose de pasos. Cada paso es un texto o `{ "texto": "…", "hecho": true|false }`; ausente o vacío, no se muestra nada. Cada paso se identifica por su **texto normalizado** (sin mayúsculas, tildes, espacios repetidos ni punto final), no por su posición: reordenar la lista no cambia cuáles están hechos; cambiar el texto sí crea un paso nuevo. Los pasos repetidos (mismo texto normalizado) se ignoran.
 - En la tarjeta, bajo la barra: «Pasos: 2 de 5» y un botón para desplegar el desglose (plegado por defecto; se recuerda por tarjeta mientras la app está abierta). Desplegado: casillas, con los hechos tachados y al final. Tocar una casilla registra un movimiento `paso`. Un paso está hecho si el JSON trae `"hecho": true` **o** si un movimiento `paso` posterior a `actualizado` lo marca; el último movimiento manda sobre el JSON (también para desmarcar). Los pasos no cambian el avance numérico (+1/−1).
+- **Descripción y mensaje de un paso** (opcionales, solo cuando el paso es un objeto): `descripcion`, `asunto` y `mensaje`. El mensaje conserva sus saltos de línea (`\n`); el asunto es de una línea. Cambiarlos no cambia si el paso está hecho (el paso se sigue identificando por `texto`). Una nota sin estos campos funciona igual que antes.
+  - En la tarjeta, un paso con descripción o mensaje se comporta distinto: la casilla marca o desmarca, y tocar el texto despliega su contenido. Un ✉ indica que trae mensaje.
+  - Desplegado: descripción, asunto y el mensaje completo en un recuadro con texto seleccionable, y botones **Copiar**, **Copiar asunto** (si hay) y **Compartir** (hoja de compartir de Android, `text/plain`, con asunto si hay). Tras copiar aparece «Copiado» con la acción **Marcar hecho**: copiar no es enviar, así que nunca se marca solo. Si el mensaje tiene texto entre corchetes (`[día]`), avisa «Completa lo que está entre [ ]», sin bloquear.
+  - En la tarjeta `principal`, el primer paso pendiente con mensaje se muestra aunque el desglose esté plegado.
+  - **Privacidad:** la descripción, el asunto y el mensaje no se escriben en «Prioridades — registro», ni en el fondo, ni en registros del sistema. Al registro solo va el texto del paso. Nada se envía automáticamente y no se piden permisos nuevos.
 - **Fondo** (opcional, apagado por defecto): la prioridad con `"principal": true` o, si no hay, la de fecha más cercana sin cumplir: `31-mar · entrevistas 5/15 · faltan 21 días`.
 
 ### Nota «Prioridades — registro»

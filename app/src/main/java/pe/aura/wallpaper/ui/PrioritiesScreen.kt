@@ -47,6 +47,13 @@ import pe.aura.wallpaper.priorities.PrioritiesRepository
 import pe.aura.wallpaper.priorities.PrioritiesWriter
 import pe.aura.wallpaper.priorities.PriorityView
 import pe.aura.wallpaper.priorities.StepView
+import android.content.Intent
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import kotlinx.coroutines.delay
 import pe.aura.wallpaper.priorities.Status
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -56,6 +63,9 @@ private val PDim = Color.White.copy(alpha = 0.5f)
 /** Desgloses abiertos por id de compromiso: se recuerdan mientras la app esté abierta (plegados por defecto). */
 private object StepsExpanded {
     val open = mutableStateMapOf<String, Boolean>()
+
+    /** Contenido desplegado por paso ("idCompromiso/clave del paso" o "destacado/…"). */
+    val steps = mutableStateMapOf<String, Boolean>()
 }
 
 private fun statusColor(s: Status) = when (s) {
@@ -186,6 +196,17 @@ private fun PriorityCard(v: PriorityView, onPlus: () -> Unit, onMinus: () -> Uni
         }
         Text(PrioritiesLogic.progressText(v), style = body(), color = Color.White)
         if (v.pasos.isNotEmpty()) StepsBlock(v, onStep)
+        // En la principal, el primer paso pendiente con mensaje queda a mano aunque el desglose esté plegado.
+        if (v.p.principal && StepsExpanded.open[v.p.id] != true) {
+            PrioritiesLogic.firstPendingWithMessage(v)?.let { st ->
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f)).padding(start = 4.dp, end = 10.dp, bottom = 8.dp),
+                ) {
+                    Text("Siguiente paso con mensaje", style = body().copy(fontSize = 12.sp), color = PDim, modifier = Modifier.padding(start = 12.dp, top = 8.dp))
+                    StepRow(v, st, onStep, stateKey = "destacado/${v.p.id}/${st.key}", defaultOpen = true)
+                }
+            }
+        }
         v.p.siguiente?.let { next ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !v.nextDone, onClick = onNext)
@@ -254,21 +275,106 @@ private fun StepsBlock(v: PriorityView, onStep: (StepView, Boolean) -> Unit) {
     }
     if (!open) return
     Column {
-        PrioritiesLogic.stepsForDisplay(v.pasos).forEach { st ->
+        PrioritiesLogic.stepsForDisplay(v.pasos).forEach { st -> StepRow(v, st, onStep, stateKey = "${v.p.id}/${st.key}") }
+    }
+}
+
+/**
+ * Un paso. Sin nada extra, la fila entera marca o desmarca (como en la 0.14). Con descripción, asunto o mensaje,
+ * la casilla marca y tocar el texto despliega o pliega su contenido.
+ */
+@Composable
+private fun StepRow(v: PriorityView, st: StepView, onStep: (StepView, Boolean) -> Unit, stateKey: String, defaultOpen: Boolean = false) {
+    val expanded = StepsExpanded.steps[stateKey] ?: defaultOpen
+    val textStyle = body().copy(fontSize = 14.sp, textDecoration = if (st.hecho) TextDecoration.LineThrough else null)
+    val textColor = if (st.hecho) PDim else Color.White
+    val rowMod = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+    Row(
+        if (st.hasExtra) rowMod else rowMod.clickable { onStep(st, !st.hecho) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = st.hecho,
+            onCheckedChange = { onStep(st, it) },
+            colors = CheckboxDefaults.colors(checkedColor = Accent, uncheckedColor = PDim, checkmarkColor = Color.Black),
+        )
+        if (!st.hasExtra) {
+            Text(st.texto, style = textStyle, color = textColor)
+        } else {
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onStep(st, !st.hecho) },
+                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { StepsExpanded.steps[stateKey] = !expanded }.padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(
-                    checked = st.hecho,
-                    onCheckedChange = { onStep(st, it) },
-                    colors = CheckboxDefaults.colors(checkedColor = Accent, uncheckedColor = PDim, checkmarkColor = Color.Black),
-                )
-                Text(
-                    st.texto,
-                    style = body().copy(fontSize = 14.sp, textDecoration = if (st.hecho) TextDecoration.LineThrough else null),
-                    color = if (st.hecho) PDim else Color.White,
-                )
+                Text(st.texto, style = textStyle, color = textColor, modifier = Modifier.weight(1f))
+                // Indicador discreto: el paso trae un mensaje listo.
+                if (st.mensaje != null) Text("✉", style = body().copy(fontSize = 13.sp), color = Accent.copy(alpha = 0.8f), modifier = Modifier.padding(horizontal = 6.dp))
+                Text(if (expanded) "▴" else "▾", style = body().copy(fontSize = 13.sp), color = PDim)
+            }
+        }
+    }
+    if (st.hasExtra && expanded) StepDetail(v, st, onStep)
+}
+
+/** Descripción, asunto y mensaje completo (seleccionable) con Copiar, Copiar asunto y Compartir. No envía nada solo. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StepDetail(v: PriorityView, st: StepView, onStep: (StepView, Boolean) -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    // Tras copiar: aviso con la acción "Marcar hecho" (copiar no es enviar: nunca se marca solo).
+    var copied by remember(st.key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(copied) { if (copied != null) { delay(8_000); copied = null } }
+
+    Column(Modifier.fillMaxWidth().padding(start = 48.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        st.descripcion?.let { SelectionContainer { Text(it, style = body().copy(fontSize = 14.sp), color = Color.White.copy(alpha = 0.8f)) } }
+        st.asunto?.let {
+            SelectionContainer { Text("Asunto: $it", style = body().copy(fontSize = 14.sp), color = Color.White) }
+        }
+        st.mensaje?.let { msg ->
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.08f)).padding(12.dp),
+            ) {
+                SelectionContainer { Text(msg, style = body().copy(fontSize = 14.sp), color = Color.White) }
+            }
+        }
+        if (st.mensaje != null || st.asunto != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                st.mensaje?.let { msg ->
+                    Button(onClick = { clipboard.setText(AnnotatedString(msg)); copied = "Mensaje copiado" }, colors = subtleButton()) {
+                        Text("Copiar", style = body().copy(fontSize = 14.sp))
+                    }
+                }
+                st.asunto?.let { subj ->
+                    Button(onClick = { clipboard.setText(AnnotatedString(subj)); copied = "Asunto copiado" }, colors = subtleButton()) {
+                        Text("Copiar asunto", style = body().copy(fontSize = 14.sp))
+                    }
+                }
+                st.mensaje?.let { msg ->
+                    Button(onClick = {
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, msg)
+                        st.asunto?.let { send.putExtra(Intent.EXTRA_SUBJECT, it) }
+                        runCatching { context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            .onFailure { toast(context, "No hay apps para compartir") }
+                    }, colors = subtleButton()) {
+                        Text("Compartir", style = body().copy(fontSize = 14.sp))
+                    }
+                }
+            }
+            if (PrioritiesLogic.hasPlaceholders(st.mensaje)) {
+                Text("Completa lo que está entre [ ]", style = body().copy(fontSize = 13.sp), color = statusColor(Status.EN_RIESGO))
+            }
+        }
+        copied?.let { what ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.12f)).padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Copiado", style = body().copy(fontSize = 14.sp), color = Color.White, modifier = Modifier.weight(1f))
+                if (!st.hecho) {
+                    TextButton(onClick = { onStep(st, true); copied = null }) { Text("Marcar hecho", color = Accent) }
+                } else {
+                    TextButton(onClick = { copied = null }) { Text("OK", color = Accent) }
+                }
             }
         }
     }
